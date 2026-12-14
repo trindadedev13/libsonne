@@ -1,0 +1,28 @@
+set -e
+
+# you can change the values here
+_IN=./.dump/libmain.so
+_OUT=./.merged/libmain.so
+_NAME=proceduralmap
+_PKG=dev.thiarley.proceduralmap
+
+./rm_preload.sh $_NAME $_PKG
+./build.sh $_NAME false
+
+_BUILD=./.build/MergeLibs
+_TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake
+
+cmake -B $_BUILD -S MergeLibs \
+    -DCMAKE_TOOLCHAIN_FILE=$_TOOLCHAIN \
+    -DANDROID_ABI=arm64-v8a \
+    -DANDROID_PLATFORM=29
+
+cp $_BUILD/compile_commands.json MergeLibs/
+cmake --build $_BUILD
+
+_TOMERGE=./.build/libsonne.so
+$_BUILD/merge-libs $_IN $_TOMERGE -o $_OUT
+sudo chmod 755 $_OUT
+
+# TODO: move into app private folder
+# and open app

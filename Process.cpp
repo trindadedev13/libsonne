@@ -1,0 +1,151 @@
+#include "Process.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
+
+namespace Sonne
+{
+
+Process::Process(ILogger &logger, std::string const &pid)
+    : _logger{logger},
+      _pid{pid}
+{
+    if (pid.empty())
+        return;
+
+    // open mem
+    {
+        auto path = "/proc/" + pid + "/mem";
+        auto fd = open(path.c_str(), O_RDWR);
+        if (fd <= 0)
+        {
+            _logger.e("can't open file ", path, ": ", strerror(errno));
+            return;
+        }
+        _memFileFd = fd;
+    }
+}
+
+static bool shouldIgnore(std::vector<std::string_view> const &shouldIgnore, std::string_view line)
+{
+    return std::ranges::any_of(shouldIgnore,
+                               [&](std::string_view p)
+                               {
+                                   return line.contains(p);
+                               });
+}
+
+std::vector<Addr> Process::scanOnce(const void *target,
+                                    std::size_t targetSize,
+                                    std::size_t stride,
+                                    std::vector<std::string_view> const &ignored)
+{
+    if (_memFileFd <= 0)
+    {
+        _logger.e("_memFileFd is null.");
+        return {};
+    }
+
+    auto mapsFilePath = "/proc/" + _pid + "/maps";
+    auto *mapsFile = std::fopen(mapsFilePath.c_str(), "r");
+    if (!mapsFile)
+    {
+        _logger.e("can't open file ", mapsFilePath, ": ", strerror(errno));
+        return {};
+    }
+
+    // chunked buf to read 1mb of memFd per scan
+    constexpr auto ChunkSize = 1 << 20; // 1mb
+    std::vector<std::uint8_t> memBuf(ChunkSize + targetSize);
+
+    // the start of buf
+    auto bufLow = reinterpret_cast<std::uintptr_t>(memBuf.data());
+    // after the end of the buf
+    auto bufHigh = bufLow + memBuf.size();
+
+    // our addr in the buffer
+    auto selfAddr = reinterpret_cast<uintptr_t>(target);
+
+    std::vector<Addr> addrs;
+    char line[512];
+    while (std::fgets(line, sizeof line, mapsFile))
+    {
+        unsigned long start = 0, end = 0;
+        char perms[5];
+        if (std::sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3)
+            continue;
+
+        // only proceed with rw-p permissions
+        if (!(perms[0] == 'r' && perms[1] == 'w' && perms[3] == 'p'))
+            continue;
+
+        if (shouldIgnore(ignored, line))
+            continue;
+
+        for (auto addr = start; addr < end; addr += ChunkSize)
+        {
+            auto want = std::min<Addr>(ChunkSize + targetSize, end - addr);
+            auto bytesRead = pread(_memFileFd, memBuf.data(), want, addr);
+            if (bytesRead < (ssize_t)targetSize)
+                continue;
+
+            auto limit = std::min<std::size_t>(bytesRead - targetSize + 1, ChunkSize);
+            for (auto i = 0; i < limit; i += stride)
+            {
+                if (std::memcmp(memBuf.data() + i, target, targetSize) != 0)
+                    continue;
+
+                auto foundAddr = addr + i;
+
+                // check bounds within the buffer
+                if (foundAddr >= bufLow && foundAddr < bufHigh)
+                    continue;
+
+                // ignore the target itself in the memory
+                if (foundAddr >= selfAddr && foundAddr < selfAddr + targetSize)
+                    continue;
+
+                addrs.push_back(foundAddr);
+            }
+        }
+    }
+
+    std::fclose(mapsFile);
+    return addrs;
+}
+
+Addr Process::findLibraryAddr(std::string const &name)
+{
+    auto mapsFilePath = "/proc/" + _pid + "/maps";
+    auto *mapsFile = std::fopen(mapsFilePath.c_str(), "r");
+    if (!mapsFile)
+    {
+        _logger.e("can't open file ", mapsFilePath, ": ", strerror(errno));
+        return 0;
+    }
+
+    char line[512];
+    while (std::fgets(line, sizeof line, mapsFile))
+    {
+        if (std::strstr(line, name.c_str()))
+        {
+            Addr base = 0;
+            std::sscanf(line, "%lx-%*lx", &base);
+            std::fclose(mapsFile);
+            return base;
+        }
+    }
+    std::fclose(mapsFile);
+    return 0;
+}
+
+} // namespace Sonne

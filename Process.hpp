@@ -1,0 +1,82 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
+
+#include "Logger.hpp"
+
+namespace Sonne
+{
+
+using Addr = std::uintptr_t;
+
+static auto defaultIgnored = std::vector<std::string_view>{"/dev/",
+                                                           "/vendor/",
+                                                           "/system/",
+                                                           "/apex/",
+                                                           ".so",
+                                                           ".apk",
+                                                           ".obb",
+                                                           "memfd:",
+                                                           "[vvar]",
+                                                           "[vsyscall]"};
+
+static auto getProcessName(std::string const &pid = "self")
+{
+    std::ifstream f{"/proc/" + pid + "/cmdline"};
+    std::string name;
+    std::getline(f, name, '\0');
+    return name;
+}
+
+struct Process
+{
+    Process(ILogger &, std::string const &pid);
+
+    template <typename T>
+    inline std::vector<Addr> scanOnce(T target,
+                                      std::size_t stride = 1,
+                                      std::vector<std::string_view> const &ignored = defaultIgnored)
+    {
+        return scanOnce(&target, sizeof target, stride, ignored);
+    }
+
+    std::vector<Addr> scanOnce(const void *target,
+                               std::size_t targetSize,
+                               std::size_t stride = 1,
+                               std::vector<std::string_view> const &ignored = defaultIgnored);
+
+    template <typename T>
+    bool writeAt(Addr addr, T value)
+    {
+        return writeAt(addr, &value, sizeof value);
+    }
+
+    inline bool writeAt(Addr addr, const void *value, std::size_t valueSize)
+    {
+        return pwrite(_memFileFd, value, valueSize, addr);
+    }
+
+    inline auto getName() const
+    {
+        return getProcessName(_pid);
+    }
+
+    Addr findLibraryAddr(std::string const &libName);
+
+private:
+    // to not cause circular init, we use our ref of logger
+    // instead of state#getLogger()
+    ILogger &_logger;
+    std::string _pid;
+    int _memFileFd = -1; // /proc/<pid>/mem
+};
+
+} // namespace Sonne

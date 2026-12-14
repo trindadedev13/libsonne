@@ -1,0 +1,92 @@
+#include <android/log.h>
+#include <cerrno>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <format>
+#include <string>
+#include <thread>
+#include <unistd.h>
+
+#include "Annotations.hpp"
+#include "Config.hpp"
+#include "Hooks.hpp"
+#include "Logger.hpp"
+#include "Process.hpp"
+#include "State.hpp"
+
+namespace Sonne
+{
+
+static void inspectThread(void)
+{
+    auto &process = State::getInstance().getSelfProcess();
+    auto &logger = State::getInstance().getLogger();
+    double piAsDouble = 3.14159265358979323846;
+    float piAsFloat = 3.14159265f;
+
+    for (;;)
+    {
+        sleep(10);
+        logger.i("scanning...");
+
+        auto foundDoubleAddrs = process.scanOnce(piAsDouble, 8);
+        for (auto addr : foundDoubleAddrs)
+            if (process.writeAt<double>(addr, 0.0))
+                logger.i("writed double at ", addr);
+
+        auto foundFloatAddrs = process.scanOnce(piAsFloat, 4);
+        for (auto addr : foundFloatAddrs)
+            if (process.writeAt<float>(addr, 0.f))
+                logger.i("writed float at ", addr);
+    }
+}
+
+static void hookThread(void)
+{
+    auto &logger = State::getInstance().getLogger();
+    auto &hookState = State::getInstance().getHookState();
+
+    // Load addr (60s timeout) loop
+    // only when it's external
+    if constexpr (Config::external)
+    {
+        if (!hookState.loadAddrs())
+        {
+            logger.e("timeout: could get libmain.so addr");
+            return;
+        }
+    }
+
+    // apply
+    if (!hookState.apply())
+    {
+        logger.e("could not apply hooks");
+        return;
+    }
+}
+
+} // namespace Sonne
+
+_Constructor(void)
+{
+    auto &logger = Sonne::State::getInstance().getLogger();
+    auto procName = Sonne::getProcessName();
+    logger.i("procName=", procName);
+    if (procName != "/system/bin/app_process64" && procName != "dev.thiarley.proceduralmap")
+    {
+        logger.i("skipping procName=", procName);
+        return;
+    }
+
+    auto pid = getpid();
+    logger.i(std::format(
+        "Monitor started (pid={}, procName={})", pid, Sonne::getProcessName(std::to_string(pid))));
+
+    // Scan theead
+    //std::thread{Sonne::inspectThread}.detach();
+
+    // Hook thread
+    std::thread{Sonne::hookThread}.detach();
+}

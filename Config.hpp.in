@@ -1,0 +1,11 @@
+#pragma once
+
+#include <string>
+
+namespace Sonne::Config
+{
+
+constexpr std::string targetName = "@_TARGET_NAME@";
+constexpr bool external = @_EXTERNAL@;
+
+}
