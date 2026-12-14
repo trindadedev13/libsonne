@@ -9,8 +9,12 @@
 #include <fcntl.h>
 #include <string>
 #include <string_view>
+#include <sys/types.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <vector>
+
+#include "Config.hpp"
 
 namespace Sonne
 {
@@ -22,7 +26,13 @@ Process::Process(ILogger &logger, std::string const &pid)
     if (pid.empty())
         return;
 
-    // open mem
+    if (_pid == "self")
+        _pidInt = getpid();
+    else
+        _pidInt = std::strtol(_pid.c_str(), nullptr, 10);
+
+    // if external, open memory.
+    if constexpr (Config::external)
     {
         auto path = "/proc/" + pid + "/mem";
         auto fd = open(path.c_str(), O_RDWR);
@@ -44,15 +54,18 @@ static bool shouldIgnore(std::vector<std::string_view> const &shouldIgnore, std:
                                });
 }
 
-std::vector<Addr> Process::scanOnce(const void *target,
+std::vector<Addr> Process::scanOnce(void const *target,
                                     std::size_t targetSize,
                                     std::size_t stride,
                                     std::vector<std::string_view> const &ignored)
 {
-    if (_memFileFd <= 0)
+    if (Config::external)
     {
-        _logger.e("_memFileFd is null.");
-        return {};
+        if (_memFileFd <= 0)
+        {
+            _logger.e("_memFileFd is null.");
+            return {};
+        }
     }
 
     auto mapsFilePath = "/proc/" + _pid + "/maps";
@@ -94,7 +107,7 @@ std::vector<Addr> Process::scanOnce(const void *target,
         for (auto addr = start; addr < end; addr += ChunkSize)
         {
             auto want = std::min<Addr>(ChunkSize + targetSize, end - addr);
-            auto bytesRead = pread(_memFileFd, memBuf.data(), want, addr);
+            auto bytesRead = readMemory(addr, memBuf.data(), want);
             if (bytesRead < (ssize_t)targetSize)
                 continue;
 
@@ -146,6 +159,20 @@ Addr Process::findLibraryAddr(std::string const &name)
     }
     std::fclose(mapsFile);
     return 0;
+}
+
+ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)
+{
+    if constexpr (Config::external)
+    {
+        return pread(_memFileFd, dst, dstSize, addr);
+    }
+    else
+    {
+        iovec local{dst, dstSize};
+        iovec remote{reinterpret_cast<void *>(addr), dstSize};
+        return process_vm_readv(_pidInt, &local, 1, &remote, 1, 0);
+    }
 }
 
 } // namespace Sonne

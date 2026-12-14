@@ -24,5 +24,7 @@ _TOMERGE=./.build/libsonne.so
 $_BUILD/merge-libs $_IN $_TOMERGE -o $_OUT
 sudo chmod 755 $_OUT
 
+nm -D $_OUT > $_OUT.dump
+
 # TODO: move into app private folder
 # and open app

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <sys/types.h>
 #include <unistd.h>
 #include <vector>
 
@@ -48,7 +49,7 @@ struct Process
         return scanOnce(&target, sizeof target, stride, ignored);
     }
 
-    std::vector<Addr> scanOnce(const void *target,
+    std::vector<Addr> scanOnce(void const *target,
                                std::size_t targetSize,
                                std::size_t stride = 1,
                                std::vector<std::string_view> const &ignored = defaultIgnored);
@@ -59,7 +60,7 @@ struct Process
         return writeAt(addr, &value, sizeof value);
     }
 
-    inline bool writeAt(Addr addr, const void *value, std::size_t valueSize)
+    inline bool writeAt(Addr addr, void const *value, std::size_t valueSize)
     {
         return pwrite(_memFileFd, value, valueSize, addr);
     }
@@ -71,11 +72,20 @@ struct Process
 
     Addr findLibraryAddr(std::string const &libName);
 
+    template <typename T>
+    ssize_t readMemory(Addr addr, T dst)
+    {
+        return readMemory(addr, &dst, sizeof dst);
+    }
+
+    ssize_t readMemory(Addr addr, void *dst, std::size_t dstLen);
+
 private:
     // to not cause circular init, we use our ref of logger
     // instead of state#getLogger()
     ILogger &_logger;
     std::string _pid;
+    pid_t _pidInt;
     int _memFileFd = -1; // /proc/<pid>/mem
 };
 
