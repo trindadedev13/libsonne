@@ -10,7 +10,7 @@ _ENABLE_SCAN=false
 _ENABLE_HOOKS=true
 _ENABLE_PATCHES=true
 
-./rm_preload.sh $_NAME $_PKG
+./rm_preload.sh $_PKG
 ./build.sh $_NAME false $_PKG $_LIB \
      $_ENABLE_SCAN \
      $_ENABLE_HOOKS \
