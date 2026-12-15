@@ -6,6 +6,8 @@ namespace Sonne::Config
 {
 
 constexpr bool external = @_EXTERNAL@;
+constexpr bool scanEnable = @_ENABLE_SCAN@;
+constexpr bool hooksEnable = @_ENABLE_HOOKS@;
 
 inline const std::string targetName = "@_TARGET_NAME@";
 inline const std::string libName = "@_LIB_NAME@";

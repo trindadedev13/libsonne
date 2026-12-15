@@ -90,9 +90,14 @@ _Constructor(void)
     logger.i(std::format(
         "Monitor started (pid={}, procName={})", pid, Sonne::getProcessName(std::to_string(pid))));
 
-    // Scan theead
-    std::thread{Sonne::inspectThread}.detach();
+    if constexpr (Sonne::Config::scanEnable)
+    {
+        std::thread{Sonne::inspectThread}.detach();
+    }
 
     // Hook thread
-    std::thread{Sonne::hookThread}.detach();
+    if constexpr (Sonne::Config::hooksEnable)
+    {
+        std::thread{Sonne::hookThread}.detach();
+    }
 }

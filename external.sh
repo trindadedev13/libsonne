@@ -8,8 +8,10 @@ set -e
 _NAME=proceduralmap
 _PKG=dev.thiarley.proceduralmap
 _LIB=libmain.so
+_ENABLE_SCAN=false
+_ENABLE_HOOKS=true
 
-./build.sh $_NAME true $_PKG $_LIB
+./build.sh $_NAME true $_PKG $_LIB $_ENABLE_SCAN $_ENABLE_HOOKS
 ./add_preload.sh $_NAME $_PKG
 
 sudo /system/bin/am force-stop $_PKG

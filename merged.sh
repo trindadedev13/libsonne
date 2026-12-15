@@ -6,9 +6,11 @@ _OUT=./.merged/libmain.so
 _NAME=proceduralmap
 _PKG=dev.thiarley.proceduralmap
 _LIB=libmain.so
+_ENABLE_SCAN=false
+_ENABLE_HOOKS=true
 
 ./rm_preload.sh $_NAME $_PKG
-./build.sh $_NAME false $_PKG $_LIB
+./build.sh $_NAME false $_PKG $_LIB $_ENABLE_SCAN $_ENABLE_HOOKS
 
 _BUILD=./.build/MergeLibs
 _TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake

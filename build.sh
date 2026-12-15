@@ -4,6 +4,8 @@ _NAME=$1
 _EXTERNAL=$2
 _PKG=$3
 _LIB=$4
+_ENABLE_SCAN=$5
+_ENABLE_HOOKS=$6
 _TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake
 _BUILD=./.build
 
@@ -14,7 +16,8 @@ cmake -B $_BUILD -S . \
     -D_EXTERNAL=$_EXTERNAL \
     -D_TARGET_NAME=$_NAME \
     -D_PKG_NAME=$_PKG \
-    -D_LIB_NAME=$_LIB
+    -D_ENABLE_SCAN=$_ENABLE_SCAN \
+    -D_ENABLE_HOOKS=$_ENABLE_HOOKS
 
 sudo cp $_BUILD/compile_commands.json .
 
