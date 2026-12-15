@@ -1,10 +1,11 @@
 #include "Hooks.hpp"
 
 #include <dlfcn.h>
+#include <memory>
 #include <unistd.h>
 
 #include "And64InlineHook.hpp"
-#include "Config.hpp"
+#include "Elf.hpp"
 #include "Logger.hpp"
 #include "State.hpp"
 
@@ -42,80 +43,40 @@ static void hookRaylibDrawTextPro(Raylib::Font font,
         font, "by trindadedev", pos, origin, rotation, fontSize, spacing, tint);
 }
 
-bool HookState::loadAddrs()
+bool HookState::wait()
 {
     // 60s loop
+    std::unique_ptr<Library> lib;
     for (auto i = 0; i < 60; i++)
     {
-        auto lib = State::getInstance().getSelfProcess().findLibraryAddr("libmain.so");
-        if (lib != 0)
-        {
-            libMainBaseAddr = lib;
+        lib = State::getInstance().getSelfProcess().findLibrary("libmain.so");
+        if (lib)
             break;
-        }
         sleep(1);
     }
-    return libMainBaseAddr != 0;
+    return lib != nullptr;
 }
-
-namespace Offsets
-{
-
-constexpr auto drawText = []
-{
-    if constexpr (!Config::external)
-    {
-        return 0x18ef6c;
-    }
-    return 0x18af6c;
-}();
-
-constexpr auto drawTextEx = []
-{
-    if constexpr (!Config::external)
-    {
-        return 0x18f12c;
-    }
-    return 0x18b12c;
-}();
-
-constexpr auto drawTextPro = []
-{
-    if constexpr (!Config::external)
-    {
-        return 0x18f5fc;
-    }
-    return 0x18b5fc;
-}();
-
-} // namespace Offsets
 
 bool HookState::apply(void)
 {
     auto &logger = State::getInstance().getLogger();
 
-    // NOTE: you MUST use HookState#loadAddrs when external is enable.
-    // when not external, get the base addr of this library
-    if constexpr (!Config::external)
+    Elf elf{"libmain.so"};
+    if (!elf.valid())
     {
-        Dl_info info{};
-        if (!dladdr(reinterpret_cast<void *>(&hookRaylibDrawText), &info) || !info.dli_fbase)
-        {
-            logger.e("dladdr failed: ", dlerror());
-            return false;
-        }
-        libMainBaseAddr = reinterpret_cast<uintptr_t>(info.dli_fbase);
-    }
-
-    if (libMainBaseAddr == 0)
-    {
-        logger.e("libMainBaseAddr is 0");
+        logger.e("failed to load libmain.so elf");
         return false;
     }
 
-    void *raylibDrawText = reinterpret_cast<void *>(libMainBaseAddr + Offsets::drawText);
-    void *raylibDrawTextEx = reinterpret_cast<void *>(libMainBaseAddr + Offsets::drawTextEx);
-    void *raylibDrawTextPro = reinterpret_cast<void *>(libMainBaseAddr + Offsets::drawTextPro);
+    void *raylibDrawText = reinterpret_cast<void *>(elf.getSym("DrawText"));
+    void *raylibDrawTextEx = reinterpret_cast<void *>(elf.getSym("DrawTextEx"));
+    void *raylibDrawTextPro = reinterpret_cast<void *>(elf.getSym("DrawTextPro"));
+
+    if (!raylibDrawText || !raylibDrawTextEx || !raylibDrawTextPro)
+    {
+        logger.e("failed to resolve raylib symbols");
+        return false;
+    }
 
     a64HookFunction(
         raylibDrawText, (void *)hookRaylibDrawText, (void **)&trampolines.raylibDrawText);

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -136,29 +137,45 @@ std::vector<Addr> Process::scanOnce(void const *target,
     return addrs;
 }
 
-Addr Process::findLibraryAddr(std::string const &name)
+std::unique_ptr<Library> Process::findLibrary(std::string_view name)
 {
     auto mapsFilePath = "/proc/" + _pid + "/maps";
     auto *mapsFile = std::fopen(mapsFilePath.c_str(), "r");
     if (!mapsFile)
     {
         _logger.e("can't open file ", mapsFilePath, ": ", strerror(errno));
-        return 0;
+        return nullptr;
     }
 
+    Addr base = 0;
+    std::string fPath;
+    bool found = false;
     char line[512];
     while (std::fgets(line, sizeof line, mapsFile))
     {
-        if (std::strstr(line, name.c_str()))
+        auto *path = std::strchr(line, '/');
+        if (!path)
+            continue;
+
+        auto len = strlen(path);
+        if (path[len - 1] == '\n')
         {
-            Addr base = 0;
-            std::sscanf(line, "%lx-%*lx", &base);
-            std::fclose(mapsFile);
-            return base;
+            path[len - 1] = 0;
+            len--;
+        }
+
+        if (len >= name.length() && strcmp(path + len - name.length(), name.data()) == 0)
+        {
+            std::sscanf(line, "%lx", &base);
+            fPath = path;
+            found = true;
+            break;
         }
     }
     std::fclose(mapsFile);
-    return 0;
+    if (!found)
+        return nullptr;
+    return std::make_unique<Library>(base, fPath);
 }
 
 ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)

@@ -48,18 +48,18 @@ static void hookThread(void)
     auto &logger = State::getInstance().getLogger();
     auto &hookState = State::getInstance().getHookState();
 
-    // Load addr (60s timeout) loop
+    // Wait's libmain.so load.
     // only when it's external
     if constexpr (Config::external)
     {
-        if (!hookState.loadAddrs())
+        if (!hookState.wait())
         {
             logger.e("timeout: could get libmain.so addr");
             return;
         }
     }
 
-    // apply
+    // apply hooks
     if (!hookState.apply())
     {
         logger.e("could not apply hooks");
@@ -85,7 +85,7 @@ _Constructor(void)
         "Monitor started (pid={}, procName={})", pid, Sonne::getProcessName(std::to_string(pid))));
 
     // Scan theead
-    std::thread{Sonne::inspectThread}.detach();
+    // std::thread{Sonne::inspectThread}.detach();
 
     // Hook thread
     std::thread{Sonne::hookThread}.detach();

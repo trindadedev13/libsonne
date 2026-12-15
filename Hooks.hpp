@@ -2,8 +2,6 @@
 
 #include <cstdint>
 
-#include "Process.hpp"
-
 namespace Sonne
 {
 
@@ -65,13 +63,11 @@ struct Trampolines
 struct HookState
 {
     Trampolines trampolines;
-    Addr libMainBaseAddr = 0;
 
     /** Wait's libmain.so load
-     *  and get it's address.
      *  You may call this on a thread.
      */
-    bool loadAddrs(void);
+    bool wait(void);
 
     /** Applies the hooks
      * use @loadAddrs first.

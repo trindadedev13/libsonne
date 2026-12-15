@@ -16,7 +16,8 @@ add_library(sonne
     SHARED
     Main.cpp
     Process.cpp
-    Hooks.cpp)
+    Hooks.cpp
+    Elf.cpp)
 
 find_library(log-lib log)
 

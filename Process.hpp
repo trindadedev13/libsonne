@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -17,6 +18,12 @@ namespace Sonne
 {
 
 using Addr = std::uintptr_t;
+
+struct Library
+{
+    Addr base;
+    std::string path;
+};
 
 static auto defaultIgnored = std::vector<std::string_view>{"/dev/",
                                                            "/vendor/",
@@ -70,7 +77,7 @@ struct Process
         return getProcessName(_pid);
     }
 
-    Addr findLibraryAddr(std::string const &libName);
+    std::unique_ptr<Library> findLibrary(std::string_view libName);
 
     template <typename T>
     ssize_t readMemory(Addr addr, T dst)
