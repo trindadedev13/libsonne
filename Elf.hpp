@@ -15,16 +15,22 @@ struct Elf
     explicit Elf(std::string_view baseName);
     ~Elf();
 
+    // disable copy
+    Elf(Elf const &) = delete;
+    Elf &operator=(Elf const &) = delete;
+
+    // move
+    Elf(Elf &&other) noexcept;
+    Elf &operator=(Elf &&other) noexcept;
+
     bool valid() const
     {
-        return _base != nullptr && _loadBias != 0;
+        return _fileMap && _loadBias != 0 && (_symTab || _dynSym);
     }
 
     Addr getSym(std::string_view name) const;
 
 private:
-    std::string _name;
-    void *_base = nullptr;
     std::uintptr_t _loadBias = 0;
 
     void *_fileMap = nullptr;
@@ -38,7 +44,6 @@ private:
     void const *_symTab = nullptr;
 
     std::size_t _symTabSize = 0;
-    std::size_t _symSize = 0;
 
     Addr lookup(std::string_view name, bool prefix) const;
 };

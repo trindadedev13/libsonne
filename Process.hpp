@@ -47,6 +47,16 @@ static auto getProcessName(std::string const &pid = "self")
 struct Process
 {
     Process(ILogger &, std::string const &pid);
+    ~Process();
+
+    // disable copy
+    Process &operator=(Process const &) = delete;
+    Process(Process const &) = delete;
+
+    // assign move blocked because of ILogger ref
+    Process &operator=(Process &&) = delete;
+
+    Process(Process &&) noexcept;
 
     template <typename T>
     inline std::vector<Addr> scanOnce(T target,

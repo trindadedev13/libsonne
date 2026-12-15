@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <elf.h>
 #include <fcntl.h>
 #include <string_view>
@@ -28,7 +29,6 @@ Elf::Elf(std::string_view baseName)
     if (!lib || lib->base == 0)
         return;
 
-    _base = reinterpret_cast<void *>(lib->base);
     auto libFd = open(lib->path.c_str(), O_RDONLY | O_CLOEXEC);
     if (libFd < 0)
         return;
@@ -78,7 +78,6 @@ Elf::Elf(std::string_view baseName)
         minVAddr = 0;
 
     _loadBias = lib->base - minVAddr;
-    _symSize = sizeof(ElfSym);
 
     auto *sh = reinterpret_cast<ElfShdr const *>(base + eh->e_shoff);
     auto *shStr = reinterpret_cast<const char *>(base + sh[eh->e_shstrndx].sh_offset);
@@ -103,6 +102,31 @@ Elf::~Elf()
 {
     if (_fileMap)
         munlock(_fileMap, _fileSize);
+}
+
+Elf::Elf(Elf &&other) noexcept
+    : _loadBias{std::exchange(other._loadBias, 0)},
+      _fileMap{std::exchange(other._fileMap, nullptr)},
+      _fileSize{std::exchange(other._fileSize, 0)},
+      _symTab{std::exchange(other._symTab, {})},
+      _dynSym{std::exchange(other._dynSym, {})}
+{
+}
+
+Elf &Elf::operator=(Elf &&other) noexcept
+{
+    if (this == &other)
+        return *this;
+
+    if (_fileMap)
+        munmap(_fileMap, _fileSize);
+
+    _loadBias = std::exchange(other._loadBias, 0);
+    _fileMap = std::exchange(other._fileMap, nullptr);
+    _fileSize = std::exchange(other._fileSize, 0);
+    _symTab = std::exchange(other._symTab, {});
+    _dynSym = std::exchange(other._dynSym, {});
+    return *this;
 }
 
 Addr Elf::lookup(std::string_view name, bool prefix) const

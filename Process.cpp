@@ -13,6 +13,7 @@
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include "Config.hpp"
@@ -44,6 +45,20 @@ Process::Process(ILogger &logger, std::string const &pid)
         }
         _memFileFd = fd;
     }
+}
+
+Process::~Process()
+{
+    if (_memFileFd > 0)
+        close(_memFileFd);
+}
+
+Process::Process(Process &&other) noexcept
+    : _logger{other._logger},
+      _pid{std::move(other._pid)},
+      _pidInt{std::move(other._pidInt)},
+      _memFileFd{std::exchange(other._memFileFd, -1)}
+{
 }
 
 static bool shouldIgnore(std::vector<std::string_view> const &shouldIgnore, std::string_view line)

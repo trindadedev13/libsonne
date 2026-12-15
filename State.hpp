@@ -11,7 +11,8 @@
 namespace Sonne
 {
 
-_Singleton class State
+_Singleton
+class State
 {
     TeeLogStream _teeStream;
     ILogger _logger;
@@ -24,6 +25,9 @@ _Singleton class State
           _self(_logger, "self")
     {
     }
+
+    State(State const &) = delete;
+    State &operator=(State const &) = delete;
 
 public:
     ILogger &getLogger(void)
