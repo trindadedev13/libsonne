@@ -17,7 +17,8 @@ add_library(sonne
     Main.cpp
     Process.cpp
     Hooks.cpp
-    Elf.cpp)
+    Elf.cpp
+    Patcher.cpp)
 
 find_library(log-lib log)
 

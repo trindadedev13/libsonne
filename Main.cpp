@@ -13,6 +13,7 @@
 #include "Config.hpp"
 #include "Hooks.hpp"
 #include "Logger.hpp"
+#include "Patcher.hpp"
 #include "Process.hpp"
 #include "State.hpp"
 
@@ -49,27 +50,34 @@ static void inspectThread(void)
     }
 }
 
-static void hookThread(void)
+static void libDependentThread(void)
 {
     auto &logger = State::getInstance().getLogger();
-    auto &hookState = State::getInstance().getHookState();
+    auto &selfProc = State::getInstance().getSelfProcess();
 
-    // Wait's Config::libName load.
-    // only when it's external
     if constexpr (Config::external)
     {
-        if (!hookState.wait())
+        // wait's Config::libName load
+        if (!selfProc.waitLibLoad())
         {
-            logger.e("timeout: could get {} addr", Config::libName);
+            logger.e("timeout: {} didn't loaded", Config::libName);
             return;
         }
     }
 
-    // apply hooks
-    if (!hookState.apply())
+    if constexpr (Config::patchesEnable)
     {
-        logger.e("could not apply hooks");
-        return;
+        patchSeeds();
+    }
+
+    if constexpr (Sonne::Config::hooksEnable)
+    {
+        auto &hookState = State::getInstance().getHookState();
+        if (!hookState.apply())
+        {
+            logger.e("could not apply hooks");
+            return;
+        }
     }
 }
 
@@ -95,9 +103,6 @@ _Constructor(void)
         std::thread{Sonne::inspectThread}.detach();
     }
 
-    // Hook thread
-    if constexpr (Sonne::Config::hooksEnable)
-    {
-        std::thread{Sonne::hookThread}.detach();
-    }
+    // LibDependent thread
+    std::thread{Sonne::libDependentThread}.detach();
 }

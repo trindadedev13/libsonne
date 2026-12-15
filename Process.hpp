@@ -61,15 +61,19 @@ struct Process
     template <typename T>
     inline std::vector<Addr> scanOnce(T target,
                                       std::size_t stride = 1,
-                                      std::vector<std::string_view> const &ignored = defaultIgnored)
+                                      std::vector<std::string_view> const &ignored = defaultIgnored,
+                                      std::string_view onlyPath = "",
+                                      bool anyPerm = false)
     {
-        return scanOnce(&target, sizeof target, stride, ignored);
+        return scanOnce(&target, sizeof target, stride, ignored, onlyPath, anyPerm);
     }
 
     std::vector<Addr> scanOnce(void const *target,
                                std::size_t targetSize,
                                std::size_t stride = 1,
-                               std::vector<std::string_view> const &ignored = defaultIgnored);
+                               std::vector<std::string_view> const &ignored = defaultIgnored,
+                               std::string_view onlyPath = "", // all except ignored
+                               bool anyPerm = false);          // r-wp by default
 
     template <typename T>
     bool writeAt(Addr addr, T value)
@@ -97,6 +101,8 @@ struct Process
 
     ssize_t readMemory(Addr addr, void *dst, std::size_t dstLen);
 
+    // Wait's Config::libName load
+    bool waitLibLoad(void);
 private:
     // to not cause circular init, we use our ref of logger
     // instead of state#getLogger()

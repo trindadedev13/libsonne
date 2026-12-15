@@ -64,11 +64,6 @@ struct HookState
 {
     Trampolines trampolines;
 
-    /** Wait's Config::libName load
-     *  You may call this on a thread.
-     */
-    bool wait(void);
-
     /** Applies the hooks
      * use @loadAddrs first.
      */

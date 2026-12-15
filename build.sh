@@ -6,6 +6,7 @@ _PKG=$3
 _LIB=$4
 _ENABLE_SCAN=$5
 _ENABLE_HOOKS=$6
+_ENABLE_PATCHES=$7
 _TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake
 _BUILD=./.build
 
@@ -17,7 +18,8 @@ cmake -B $_BUILD -S . \
     -D_TARGET_NAME=$_NAME \
     -D_PKG_NAME=$_PKG \
     -D_ENABLE_SCAN=$_ENABLE_SCAN \
-    -D_ENABLE_HOOKS=$_ENABLE_HOOKS
+    -D_ENABLE_HOOKS=$_ENABLE_HOOKS \
+    -D_ENABLE_PATCHES=$_ENABLE_PATCHES
 
 sudo cp $_BUILD/compile_commands.json .
 

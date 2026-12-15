@@ -73,7 +73,9 @@ static bool shouldIgnore(std::vector<std::string_view> const &shouldIgnore, std:
 std::vector<Addr> Process::scanOnce(void const *target,
                                     std::size_t targetSize,
                                     std::size_t stride,
-                                    std::vector<std::string_view> const &ignored)
+                                    std::vector<std::string_view> const &ignored,
+                                    std::string_view onlyPath,
+                                    bool anyPerm)
 {
     if (Config::external)
     {
@@ -113,8 +115,16 @@ std::vector<Addr> Process::scanOnce(void const *target,
         if (std::sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3)
             continue;
 
-        // only proceed with rw-p permissions
-        if (!(perms[0] == 'r' && perms[1] == 'w' && perms[3] == 'p'))
+        // must be r--p
+        if (!(perms[0] == 'r' && perms[3] == 'p'))
+            continue;
+
+        // if not accept anyPerm, expects write.
+        if (!anyPerm && perms[1] != 'w')
+            continue;
+
+        // if onlyPath is specified, ignore all that is not 'onlyPath'
+        if (!onlyPath.empty() && !std::string_view{line}.contains(onlyPath))
             continue;
 
         if (shouldIgnore(ignored, line))
@@ -205,6 +215,20 @@ ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)
         iovec remote{reinterpret_cast<void *>(addr), dstSize};
         return process_vm_readv(_pidInt, &local, 1, &remote, 1, 0);
     }
+}
+
+bool Process::waitLibLoad(void)
+{
+    // 60s loop
+    std::unique_ptr<Library> lib;
+    for (auto i = 0; i < 60; i++)
+    {
+        lib = findLibrary(Config::libName);
+        if (lib)
+            break;
+        sleep(1);
+    }
+    return lib != nullptr;
 }
 
 } // namespace Sonne
