@@ -5,7 +5,10 @@
 namespace Sonne::Config
 {
 
-constexpr std::string targetName = "@_TARGET_NAME@";
 constexpr bool external = @_EXTERNAL@;
+
+inline const std::string targetName = "@_TARGET_NAME@";
+inline const std::string libName = "@_LIB_NAME@";
+inline const std::string pkgName = "@_PKG_NAME@";
 
 }

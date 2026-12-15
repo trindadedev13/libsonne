@@ -5,9 +5,10 @@ _IN=./.dump/libmain.so
 _OUT=./.merged/libmain.so
 _NAME=proceduralmap
 _PKG=dev.thiarley.proceduralmap
+_LIB=libmain.so
 
 ./rm_preload.sh $_NAME $_PKG
-./build.sh $_NAME false
+./build.sh $_NAME false $_PKG $_LIB
 
 _BUILD=./.build/MergeLibs
 _TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake

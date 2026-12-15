@@ -64,7 +64,7 @@ struct HookState
 {
     Trampolines trampolines;
 
-    /** Wait's libmain.so load
+    /** Wait's Config::libName load
      *  You may call this on a thread.
      */
     bool wait(void);

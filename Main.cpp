@@ -48,13 +48,13 @@ static void hookThread(void)
     auto &logger = State::getInstance().getLogger();
     auto &hookState = State::getInstance().getHookState();
 
-    // Wait's libmain.so load.
+    // Wait's Config::libName load.
     // only when it's external
     if constexpr (Config::external)
     {
         if (!hookState.wait())
         {
-            logger.e("timeout: could get libmain.so addr");
+            logger.e("timeout: could get {} addr", Config::libName);
             return;
         }
     }
@@ -74,7 +74,7 @@ _Constructor(void)
     auto &logger = Sonne::State::getInstance().getLogger();
     auto procName = Sonne::getProcessName();
     logger.i("procName=", procName);
-    if (procName != "/system/bin/app_process64" && procName != "dev.thiarley.proceduralmap")
+    if (procName != "/system/bin/app_process64" && procName != Sonne::Config::pkgName)
     {
         logger.i("skipping procName=", procName);
         return;

@@ -49,7 +49,7 @@ bool HookState::wait()
     std::unique_ptr<Library> lib;
     for (auto i = 0; i < 60; i++)
     {
-        lib = State::getInstance().getSelfProcess().findLibrary("libmain.so");
+        lib = State::getInstance().getSelfProcess().findLibrary(Config::libName);
         if (lib)
             break;
         sleep(1);
@@ -61,10 +61,10 @@ bool HookState::apply(void)
 {
     auto &logger = State::getInstance().getLogger();
 
-    Elf elf{"libmain.so"};
+    Elf elf{Config::libName};
     if (!elf.valid())
     {
-        logger.e("failed to load libmain.so elf");
+        logger.e("failed to load {} elf", Config::libName);
         return false;
     }
 
