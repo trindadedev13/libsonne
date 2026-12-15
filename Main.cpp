@@ -85,7 +85,7 @@ _Constructor(void)
         "Monitor started (pid={}, procName={})", pid, Sonne::getProcessName(std::to_string(pid))));
 
     // Scan theead
-    // std::thread{Sonne::inspectThread}.detach();
+    std::thread{Sonne::inspectThread}.detach();
 
     // Hook thread
     std::thread{Sonne::hookThread}.detach();
