@@ -25,6 +25,7 @@ static void inspectThread(void)
     auto &logger = State::getInstance().getLogger();
     double piAsDouble = 3.14159265358979323846;
     float piAsFloat = 3.14159265f;
+    unsigned int seed = 12345;
 
     for (;;)
     {
@@ -34,12 +35,17 @@ static void inspectThread(void)
         auto foundDoubleAddrs = process.scanOnce(piAsDouble, 8);
         for (auto addr : foundDoubleAddrs)
             if (process.writeAt<double>(addr, 0.0))
-                logger.i("writed double at ", addr);
+                logger.i("writed double at 0x", addr);
 
         auto foundFloatAddrs = process.scanOnce(piAsFloat, 4);
         for (auto addr : foundFloatAddrs)
             if (process.writeAt<float>(addr, 0.f))
-                logger.i("writed float at ", addr);
+                logger.i("writed float at 0x", addr);
+
+        auto foundSeedAddrs = process.scanOnce(seed);
+        for (auto addr : foundSeedAddrs)
+            if (process.writeAt<unsigned int>(addr, 55555))
+                logger.i("writed uint at 0x", addr);
     }
 }
 
