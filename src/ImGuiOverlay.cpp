@@ -571,18 +571,19 @@ void setImGuiAndroidWindow(ANativeWindow *window)
         ANativeWindow_release(oldWindow);
 }
 
+
 int processImGuiAndroidInputEvent(AInputEvent *event)
 {
-    return ImGui_ImplAndroid_HandleInputEvent(event);
-
-
     std::lock_guard lock{g_imguiMutex};
+
     if (!g_imguiReady || !g_androidBackendReady || !ImGui::GetCurrentContext())
         return false;
 
     ImGui_ImplAndroid_HandleInputEvent(event);
+
     auto &io = ImGui::GetIO();
     auto const eventType = AInputEvent_getType(event);
+
     if (eventType == AINPUT_EVENT_TYPE_KEY)
         return io.WantCaptureKeyboard;
 
@@ -594,6 +595,7 @@ int processImGuiAndroidInputEvent(AInputEvent *event)
     auto const pointerIndex = static_cast<std::size_t>(
         (packedAction & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
         AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+
     if (pointerIndex >= AMotionEvent_getPointerCount(event))
         return false;
 
@@ -603,15 +605,18 @@ int processImGuiAndroidInputEvent(AInputEvent *event)
     case AMOTION_EVENT_ACTION_MOVE:
     case AMOTION_EVENT_ACTION_UP:
     case AMOTION_EVENT_ACTION_CANCEL:
-        return shouldConsumeTouch(AMotionEvent_getX(event, pointerIndex),
-                                  AMotionEvent_getY(event, pointerIndex),
-                                  action == AMOTION_EVENT_ACTION_DOWN ? 0 :
-                                  action == AMOTION_EVENT_ACTION_MOVE ? 1 :
-                                  action == AMOTION_EVENT_ACTION_UP ? 2 : 3);
+        return shouldConsumeTouch(
+            AMotionEvent_getX(event, pointerIndex),
+            AMotionEvent_getY(event, pointerIndex),
+            action == AMOTION_EVENT_ACTION_DOWN ? 0 :
+            action == AMOTION_EVENT_ACTION_MOVE ? 1 :
+            action == AMOTION_EVENT_ACTION_UP ? 2 : 3);
+
     default:
         return io.WantCaptureMouse;
     }
 }
+
 
 void renderImGuiOverlay(Process &process, ILogger &logger, EGLDisplay display, EGLSurface surface)
 {
