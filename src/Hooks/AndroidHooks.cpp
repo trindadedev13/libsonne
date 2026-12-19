@@ -10,24 +10,21 @@
 #include "Logger.hpp"
 #include "Process.hpp"
 
-// InputConsumer::consume: o tipo de retorno no Android 17 nao bate com o int do AOSP antigo
-// (o original escreve o resultado via x8 / sret). Por isso o hook NAO pode ser C++ comum:
-// o compilador clobbera x8. O stub em assembly (AndroidInputHook.s):
-//   1. preserva x0-x8 e chama o original (trampolim do Dobby);
-//   2. guarda x0/x1 (retorno em registrador, se houver);
-//   3. depois entrega *event ao ImGui (sonneAfterConsume).
-// Os argumentos nao mudam de registrador com sret, entao x5 continua sendo AInputEvent**.
-// Zeramos *event antes da chamada: so repassamos evento que o original realmente preencheu.
-//
-// Estes simbolos sao usados pelo AndroidInputHook.s, por isso extern "C" (sem name mangling)
-// e visibilidade hidden (so visiveis dentro da libsonne.so).
+/**
+ * The InputConsumer::consume function return type on my device (SM-A366E)
+ *  with android 17 isn't the same as AOSP(status_t aka int), so we need to write the hook function in Assembly.
+ *  in my device the @consume implementation uses sret, so the return is at x8
+ *  SamsungAndroidInputHook.s fixes it by preserving the x8, see SamsungAndroidInputHook.s.
+ * 
+ *  those symbols are used by SamsungAndroidInputHook.s, so they need to be extern "C" and hidden
+ */
 extern "C"
 {
 
 // android::InputConsumer::consume trampoline
 _Hidden void *gInputConsumerConsumeTrampoline = nullptr;
 
-// called by the assembly stub in AndroidInputHook.s.
+// called by the assembly stub in SamsungAndroidInputHook.s.
 _Hidden void sonneAfterConsume(AInputEvent **event)
 {
     if (!event)
@@ -41,8 +38,8 @@ _Hidden void sonneAfterConsume(AInputEvent **event)
     Sonne::processImGuiAndroidInputEvent(ev);
 }
 
-// implemented in AndroidInputHook.s
-extern void _asmHookInputConsumerConsume();
+// implemented in SamsungAndroidInputHook.s
+extern void _asmHookSamsungAndroidInputConsumerConsume();
 
 }
 
@@ -71,7 +68,7 @@ bool installAndroidHooks(Process &process, ILogger &logger)
     }
 
     auto const hookResult = DobbyHook(inputConsumerConsumeAddr,
-                                      reinterpret_cast<void *>(_asmHookInputConsumerConsume),
+                                      reinterpret_cast<void *>(_asmHookSamsungAndroidInputConsumerConsume),
                                       &gInputConsumerConsumeTrampoline);
     bool const ok = hookResult == 0 && gInputConsumerConsumeTrampoline != nullptr;
 
