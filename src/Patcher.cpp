@@ -6,7 +6,6 @@
 #include <unistd.h>
 
 #include "Process.hpp"
-#include "State.hpp"
 
 namespace Sonne
 {
@@ -31,14 +30,13 @@ bool patchCode(Addr addr, void const *data, std::size_t dataSize)
 }
 
 std::size_t patchMovImm16(Process &process,
+                          ILogger &logger,
                           std::string_view lib,
                           std::uint32_t oldImm,
                           std::uint32_t newImm,
                           bool requireRet,
                           unsigned reg)
 {
-    auto &logger = State::getInstance().getLogger();
-
     // movz wN, #imm16
     if (oldImm > 0xFFFF || newImm > 0xFFFF || reg > 30)
     {
@@ -63,26 +61,5 @@ std::size_t patchMovImm16(Process &process,
     }
     return patched;
 }
-
-void patchSeeds(unsigned long newSeed)
-{
-    auto &logger = State::getInstance().getLogger();
-
-    // mov w0, 0x3039 =1234
-    auto patchedMovsW0 =
-        patchMovImm16(State::getInstance().getSelfProcess(), "libmain.so", 12345, newSeed, false, 0);
-    logger.i("Patched seed in ", patchedMovsW0, " mov's w0");
-
-    // mov w2, 0x3039 =1234
-    auto patchedMovsW1 =
-        patchMovImm16(State::getInstance().getSelfProcess(), "libmain.so", 12345, newSeed, false, 1);
-    logger.i("Patched seed in ", patchedMovsW1, " mov's w1");
-
-    // mov w2, 0x3039 =1234
-    auto patchedMovsW2 =
-        patchMovImm16(State::getInstance().getSelfProcess(), "libmain.so", 12345, newSeed, false, 2);
-    logger.i("Patched seed in ", patchedMovsW2, " mov's w2");
-}
-
 
 } // namespace Sonne

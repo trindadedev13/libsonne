@@ -83,7 +83,8 @@ struct Process
 
     inline bool writeAt(Addr addr, void const *value, std::size_t valueSize)
     {
-        return pwrite(_memFileFd, value, valueSize, addr);
+        return pwrite(_memFileFd, value, valueSize, addr) ==
+               static_cast<ssize_t>(valueSize);
     }
 
     inline auto getName() const
@@ -103,12 +104,21 @@ struct Process
 
     // Wait's Config::libName load
     bool waitLibLoad(void);
+
+    // returns the 'self' process.
+    // only use it where you can't pass the process through arguments
+    // like hook, otherwise, use arguments.
+    static Process &getSelf(ILogger &logger)
+    {
+        static Process selfProc{logger, "self"};
+        return selfProc;
+    }
 private:
     // to not cause circular init, we use our ref of logger
     // instead of state#getLogger()
     ILogger &_logger;
     std::string _pid;
-    pid_t _pidInt;
+    pid_t _pidInt = -1;
     int _memFileFd = -1; // /proc/<pid>/mem
 };
 

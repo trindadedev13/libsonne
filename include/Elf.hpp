@@ -12,7 +12,7 @@ namespace Sonne
 
 struct Elf
 {
-    explicit Elf(std::string_view baseName);
+    explicit Elf(Process &, std::string_view baseName);
     ~Elf();
 
     // disable copy

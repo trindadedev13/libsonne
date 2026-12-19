@@ -12,7 +12,6 @@
 #include <sys/stat.h>
 
 #include "Process.hpp"
-#include "State.hpp"
 
 namespace Sonne
 {
@@ -22,9 +21,8 @@ using ElfShdr = Elf64_Shdr;
 using ElfSym = Elf64_Sym;
 using ElfPhdr = Elf64_Phdr;
 
-Elf::Elf(std::string_view baseName)
+Elf::Elf(Process &process, std::string_view baseName)
 {
-    auto &process = State::getInstance().getSelfProcess();
     auto lib = process.findLibrary(baseName);
     if (!lib || lib->base == 0)
         return;

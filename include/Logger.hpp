@@ -10,6 +10,8 @@
 #include <unistd.h>
 #include <utility>
 
+#include "Config.hpp"
+
 namespace Sonne
 {
 
@@ -188,5 +190,15 @@ private:
     AndroidLogStreamBuf _android;
     TeeStreamBuf _tee;
 };
+
+// The app instance of logger
+// only use it where you can't pass Logger through arguments
+// otherwise use arguments
+static ILogger &getGlobalLogger(void)
+{
+    static TeeLogStream teeLogStream{"/data/local/tmp/" + Config::targetName + ".log", Config::targetName};
+    static ILogger logger{teeLogStream, Config::targetName, true};
+    return logger;
+}
 
 } // namespace Sonne

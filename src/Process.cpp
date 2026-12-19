@@ -38,7 +38,7 @@ Process::Process(ILogger &logger, std::string const &pid)
     {
         auto path = "/proc/" + pid + "/mem";
         auto fd = open(path.c_str(), O_RDWR);
-        if (fd <= 0)
+        if (fd < 0)
         {
             _logger.e("can't open file ", path, ": ", strerror(errno));
             return;
@@ -49,7 +49,7 @@ Process::Process(ILogger &logger, std::string const &pid)
 
 Process::~Process()
 {
-    if (_memFileFd > 0)
+    if (_memFileFd >= 0)
         close(_memFileFd);
 }
 
