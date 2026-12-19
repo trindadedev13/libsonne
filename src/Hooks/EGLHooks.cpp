@@ -22,10 +22,11 @@ static struct Trampolines
     EGLSurface (*eglCreateWindowSurface)(EGLDisplay, EGLConfig, EGLNativeWindowType, EGLint const *) = nullptr;
 } gTrampolines;
 
-// O Dobby aplica o patch no codigo antes de gravar o ponteiro do trampolim.
-// Como os hooks sao instalados numa thread separada com o app ja rodando,
-// a thread do jogo pode entrar no hook com o trampolim ainda nulo.
-// Espera (ate ~500ms) o ponteiro ficar disponivel em vez de chamar nullptr.
+/**
+ * Dobby applies the hook before setting the trampoline
+ * so to prevent the Hook of calling null trampoline
+ * we wait it get's valid.
+ */
 template <class Fn>
 Fn waitTrampoline(Fn &slot, char const *name)
 {
