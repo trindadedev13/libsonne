@@ -17,9 +17,10 @@ cmake -B $_BUILD -S . \
     -D_EXTERNAL=$_EXTERNAL \
     -D_TARGET_NAME=$_NAME \
     -D_PKG_NAME=$_PKG \
+    -D_LIB_NAME=$_LIB \
     -D_ENABLE_SCAN=$_ENABLE_SCAN \
     -D_ENABLE_HOOKS=$_ENABLE_HOOKS \
-    -D_ENABLE_PATCHES=$_ENABLE_PATCHES
+    -D_ENABLE_PATCHES=$_ENABLE_PATCHES \
 
 sudo cp $_BUILD/compile_commands.json .
 
