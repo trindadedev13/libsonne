@@ -5,12 +5,12 @@
 set -e
 
 # you can change the values here
-_NAME=proceduralmap
-_PKG=dev.thiarley.proceduralmap
-_LIB=libmain.so
-_ENABLE_SCAN=false
-_ENABLE_HOOKS=true
-_ENABLE_PATCHES=true
+_NAME=$1
+_PKG=$2
+_LIB=$3
+_ENABLE_SCAN=$4
+_ENABLE_HOOKS=$5
+_ENABLE_PATCHES=$6
 
 ./build.sh $_NAME true $_PKG $_LIB \
     $_ENABLE_SCAN \
