@@ -14,25 +14,6 @@ typedef uint64_t addr64_t;
 typedef void *dobby_dummy_func_t;
 typedef void *asm_func_t;
 
-#if defined(__arm__)
-typedef struct {
-        uint32_t dummy_0;
-        uint32_t dummy_1;
-
-        uint32_t dummy_2;
-        uint32_t sp;
-
-        union {
-                uint32_t r[13];
-                struct {
-                        uint32_t r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10,
-                                r11, r12;
-                } regs;
-        } general;
-
-        uint32_t lr;
-} DobbyRegisterContext;
-#elif defined(__arm64__) || defined(__aarch64__)
 #define ARM64_TMP_REG_NDX_0 17
 
 typedef union _FPReg {
@@ -79,37 +60,6 @@ typedef struct {
                 } regs;
         } floating;
 } DobbyRegisterContext;
-#elif defined(_M_IX86) || defined(__i386__)
-typedef struct _RegisterContext {
-        uint32_t dummy_0;
-        uint32_t esp;
-
-        uint32_t dummy_1;
-        uint32_t flags;
-
-        union {
-                struct {
-                        uint32_t eax, ebx, ecx, edx, ebp, esp, edi, esi;
-                } regs;
-        } general;
-
-} DobbyRegisterContext;
-#elif defined(_M_X64) || defined(__x86_64__)
-typedef struct {
-        uint64_t dummy_0;
-        uint64_t rsp;
-
-        union {
-                struct {
-                        uint64_t rax, rbx, rcx, rdx, rbp, rsp, rdi, rsi, r8, r9,
-                                r10, r11, r12, r13, r14, r15;
-                } regs;
-        } general;
-
-        uint64_t dummy_1;
-        uint64_t flags;
-} DobbyRegisterContext;
-#endif
 
 #define install_hook_name(name, fn_ret_t, fn_args_t...)                     \
         static fn_ret_t fake_##name(fn_args_t);                             \
@@ -139,7 +89,7 @@ int DobbyInstrument(void *address, dobby_instrument_callback_t pre_handler);
 // destroy and restore code patch
 int DobbyDestroy(void *address);
 
-const char *DobbyGetVersion();
+const char *DobbyGetVersion(void);
 
 // symbol resolver
 void *DobbySymbolResolver(const char *image_name, const char *symbol_name);
