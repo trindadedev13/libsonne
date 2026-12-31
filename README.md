@@ -19,7 +19,7 @@ git submodule update --init
 
 VulkUI draws with Vulkan, in a thread of its own, to an `AImageReader`; each image is then put over the game with OpenGL ES (see `src/VulkUI/Overlay.cpp`). Drag the panel by its title to move it.
 
-The addresses found and the saved ones show the value that they have now. "Edit" writes another one.
+The addresses found and the saved ones show the value that they have now. "Edit" writes another one, as any type (Int8 to Int64, UInt8 to UInt64, Float or Double). The box of a saved one freezes its value.
 
 The previous one, with ImGui, is still there. Every script that builds accepts it:
 

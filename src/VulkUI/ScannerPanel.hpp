@@ -26,10 +26,10 @@ public:
     void draw(VulkUI *);
 
 private:
-    // One address of a list: its value, a button to edit it and another one.
-    // Returns true if the other one was clicked.
-    bool drawEntry(VulkUI *, VulkUIID id, VulkUIRect row, Scanner::Entry const &, char const *action);
-    void edit(Scanner::Entry const &);
+    // One address of a list: its value, a button to edit it and another one. The saved ones also
+    // have a box to freeze them. Returns true if the other button was clicked.
+    bool drawEntry(VulkUI *, VulkUIID id, VulkUIRect row, Scanner::Entry const &, bool isSaved);
+    void edit(Scanner::Entry const &, bool isSaved);
 
     void drawScan(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawResults(VulkUI *, VulkUIRect area, Scanner::State const &);
@@ -39,11 +39,11 @@ private:
 
     Process &_process;
     char _text[96] = "0";
-    int _kind = Scanner::KindSigned;
-    int _size = 2; // index of Scanner::Sizes
+    int _type = Scanner::DefaultType; // index of Scanner::Types
     int _tab = 0;
 
-    std::optional<Scanner::Entry> _editing; // instead of the tabs
+    std::optional<Scanner::Entry> _editing; // instead of the lists
+    bool _editingSaved = false;
     char _newText[96] = "";
 };
 

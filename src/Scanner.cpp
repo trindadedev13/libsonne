@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -19,12 +23,14 @@ namespace Sonne::Scanner
 namespace
 {
 
-std::mutex g_dataMutex;
-std::vector<Addr> g_results;
-std::vector<Entry> g_saved;
+// Never destroyed: the threads below may still be running when the process ends, and destroying a
+// condition variable that someone waits for never returns.
+auto &g_dataMutex = *new std::mutex;
+auto &g_results = *new std::vector<Addr>;
+auto &g_saved = *new std::vector<Entry>;
 std::size_t g_activeSize = 0;
 int g_activeKind = KindSigned;
-std::string g_status = Str::Ready;
+auto &g_status = *new std::string{Str::Ready};
 std::atomic<bool> g_scanning{false};
 
 template <typename T>
@@ -35,11 +41,78 @@ std::vector<T> slice(std::vector<T> const &all, std::size_t first, std::size_t c
     return {all.begin() + first, all.begin() + first + count};
 }
 
-// g_dataMutex has to be locked
+struct Frozen
+{
+    Entry entry;
+    Pattern bytes;
+};
+auto &g_frozen = *new std::vector<Frozen>; // all of them are also in g_saved
+auto &g_frozenChanged = *new std::condition_variable;
+bool g_freezerStarted = false;
+
+constexpr auto FreezePeriod = std::chrono::milliseconds{50};
+
+// g_dataMutex has to be locked, here and in the ones below
 void addSaved(Entry const &entry)
 {
     if (std::find(g_saved.begin(), g_saved.end(), entry) == g_saved.end())
         g_saved.push_back(entry);
+}
+
+auto findFrozen(Entry const &entry)
+{
+    return std::find_if(g_frozen.begin(), g_frozen.end(), [&](Frozen const &f)
+                        { return f.entry == entry; });
+}
+
+void unfreeze(Entry const &entry)
+{
+    if (auto const found = findFrozen(entry); found != g_frozen.end())
+        g_frozen.erase(found);
+}
+
+bool readBytes(Process &process, Entry const &entry, Pattern &out)
+{
+    return process.readMemory(entry.address, out.data(), entry.size) ==
+           static_cast<ssize_t>(entry.size);
+}
+
+bool writeBytes(Process &process, Entry const &entry, Pattern const &bytes)
+{
+    return process.writeMemory(entry.address, bytes.data(), entry.size) ==
+           static_cast<ssize_t>(entry.size);
+}
+
+void keepFrozen(Process &process)
+{
+    std::unique_lock lock{g_dataMutex};
+    for (;;)
+    {
+        g_frozenChanged.wait(lock, []
+                             { return !g_frozen.empty(); });
+        for (auto const &f : g_frozen)
+            writeBytes(process, f.entry, f.bytes);
+        lock.unlock();
+        std::this_thread::sleep_for(FreezePeriod);
+        lock.lock();
+    }
+}
+
+// With the value that is there now. False: it can not be read.
+bool freeze(Process &process, Entry const &entry)
+{
+    Pattern bytes{};
+    if (!readBytes(process, entry, bytes))
+        return false;
+    unfreeze(entry);
+    g_frozen.push_back({entry, bytes});
+    if (!g_freezerStarted)
+    {
+        g_freezerStarted = true;
+        std::thread{keepFrozen, std::ref(process)}.detach();
+    }
+    g_frozenChanged.notify_one();
+    return true;
 }
 
 } // namespace
@@ -62,7 +135,10 @@ std::vector<Entry> results(std::size_t first, std::size_t count)
 std::vector<Entry> saved(std::size_t first, std::size_t count)
 {
     std::lock_guard lock{g_dataMutex};
-    return slice(g_saved, first, count);
+    auto entries = slice(g_saved, first, count);
+    for (auto &entry : entries)
+        entry.frozen = findFrozen(entry) != g_frozen.end();
+    return entries;
 }
 
 bool makePattern(char const *text,
@@ -298,6 +374,47 @@ void removeSaved(Entry const &entry)
 {
     std::lock_guard lock{g_dataMutex};
     std::erase(g_saved, entry);
+    unfreeze(entry);
+}
+
+void changeSaved(Process &process, Entry const &before, Entry const &after)
+{
+    std::lock_guard lock{g_dataMutex};
+    auto const found = std::find(g_saved.begin(), g_saved.end(), before);
+    if (found == g_saved.end())
+        return;
+
+    bool const wasFrozen = findFrozen(before) != g_frozen.end();
+    unfreeze(before);
+    *found = after;
+    // the same address may already have been saved with this size
+    auto const same = std::find(g_saved.begin(), g_saved.end(), after);
+    auto const again = std::find(std::next(same), g_saved.end(), after);
+    if (again != g_saved.end())
+    {
+        *same = after;
+        g_saved.erase(again);
+    }
+    if (wasFrozen)
+        freeze(process, after);
+}
+
+void setFrozen(Process &process, Entry const &entry, bool frozen)
+{
+    std::lock_guard lock{g_dataMutex};
+    if (!frozen)
+        unfreeze(entry);
+    else if (std::find(g_saved.begin(), g_saved.end(), entry) != g_saved.end() &&
+             !freeze(process, entry))
+        g_status = std::format("Could not read 0x{:X}.", entry.address);
+}
+
+int typeOf(Entry const &entry)
+{
+    for (std::size_t i = 0; i < Types.size(); ++i)
+        if (Types[i].size == entry.size && Types[i].kind == entry.kind)
+            return static_cast<int>(i);
+    return DefaultType;
 }
 
 namespace
@@ -309,12 +426,6 @@ T as(Pattern const &bytes)
     T value;
     std::memcpy(&value, bytes.data(), sizeof value);
     return value;
-}
-
-bool readBytes(Process &process, Entry const &entry, Pattern &out)
-{
-    return process.readMemory(entry.address, out.data(), entry.size) ==
-           static_cast<ssize_t>(entry.size);
 }
 
 std::string toText(Pattern const &bytes, std::size_t size, int kind)
@@ -351,10 +462,9 @@ bool describe(Process &process, Entry const &entry, std::string &out)
         out = Str::Unreadable;
         return false;
     }
-    out = toText(bytes, entry.size, entry.kind) + " [";
-    for (std::size_t i = 0; i < entry.size; ++i)
-        out += std::format("{}{:02X}", i > 0 ? " " : "", bytes[i]);
-    out += "]";
+    out = std::format("{}: {}",
+                      Types[static_cast<std::size_t>(typeOf(entry))].name,
+                      toText(bytes, entry.size, entry.kind));
     return true;
 }
 
@@ -367,13 +477,19 @@ bool writeValue(Process &process, Entry const &entry, char const *text)
         setStatus(error);
         return false;
     }
-    if (process.writeMemory(entry.address, bytes.data(), entry.size) !=
-        static_cast<ssize_t>(entry.size))
+
+    std::lock_guard lock{g_dataMutex};
+    if (!writeBytes(process, entry, bytes))
     {
-        setStatus(std::format("Could not write to 0x{:X}.", entry.address));
+        g_status = std::format("Could not write to 0x{:X}.", entry.address);
         return false;
     }
-    setStatus(std::format("0x{:X} is now {}.", entry.address, text));
+    // what is frozen there, maybe as another type, keeps the new value from now on
+    for (auto &f : g_frozen)
+        if (f.entry.address < entry.address + entry.size &&
+            entry.address < f.entry.address + f.entry.size)
+            readBytes(process, f.entry, f.bytes);
+    g_status = std::format("0x{:X} is now {}.", entry.address, text);
     return true;
 }
 

@@ -24,13 +24,32 @@ enum Kind : int
 
 using Pattern = std::array<std::uint8_t, 8>;
 
-inline constexpr std::array<std::size_t, 4> Sizes{1, 2, 4, 8};
+// What a value in the memory may be, as the "Value Type" of Cheat Engine.
+struct Type
+{
+    char const *name;
+    std::size_t size;
+    int kind;
+};
+
+inline constexpr std::array<Type, 10> Types{{{"Int8", 1, KindSigned},
+                                             {"Int16", 2, KindSigned},
+                                             {"Int32", 4, KindSigned},
+                                             {"Int64", 8, KindSigned},
+                                             {"UInt8", 1, KindUnsigned},
+                                             {"UInt16", 2, KindUnsigned},
+                                             {"UInt32", 4, KindUnsigned},
+                                             {"UInt64", 8, KindUnsigned},
+                                             {"Float", 4, KindFloat},
+                                             {"Double", 8, KindFloat}}};
+inline constexpr int DefaultType = 2; // Int32
 
 struct Entry
 {
     Addr address;
     std::size_t size;
     int kind; // how to show it
+    bool frozen = false; // only the saved ones
 
     // it is the same one, even if it is shown in another way
     bool operator==(Entry const &other) const
@@ -68,11 +87,19 @@ void startRefineScan(Process &, Pattern pattern, std::size_t size);
 void save(Entry const &entry);
 void saveAllResults();
 void removeSaved(Entry const &entry);
+// Shows a saved address as another type. If it was frozen, it stays so.
+void changeSaved(Process &, Entry const &before, Entry const &after);
+
+// While a saved address is frozen, a thread writes its value again and again, so that the game can
+// not change it. It is the value that is there now, or the one of the next writeValue().
+void setFrozen(Process &, Entry const &entry, bool frozen);
+
+int typeOf(Entry const &entry); // index of Types
 
 // The value that is there now, in a way that makePattern() understands. False: it can not be read.
 bool readValue(Process &, Entry const &entry, std::string &out);
 
-// The value and its bytes, as "513 [01 02 00 00]", or Str::Unreadable. False: the same.
+// The type and the value, as "Int32: 513", or Str::Unreadable. False: the same.
 bool describe(Process &, Entry const &entry, std::string &out);
 
 // Changes the value in the memory; text is as in makePattern(). The status tells how it went.

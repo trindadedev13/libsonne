@@ -73,19 +73,22 @@ void drawEntry(Process &process, Scanner::Entry const &entry)
     ImGui::TextDisabled("%s", value.c_str());
 }
 
-// Writes what is in the field of the value, as the chosen kind, with the size of the entry.
-void drawSetButton(Process &process, Scanner::Entry entry, char const *text, int kind)
+// Writes what is in the field of the value, as the chosen type. True if it was written.
+bool drawSetButton(Process &process,
+                   Scanner::Entry entry,
+                   char const *text,
+                   Scanner::Type const &type)
 {
-    entry.kind = kind;
-    if (ImGui::SmallButton(Str::BtnSetValue))
-        Scanner::writeValue(process, entry, text);
+    entry.size = type.size;
+    entry.kind = type.kind;
+    return ImGui::SmallButton(Str::BtnSetValue) && Scanner::writeValue(process, entry, text);
 }
 
 void drawScanner(ILogger &logger, Process &process)
 {
     static char valueText[96] = "0";
-    static int kind = 0;
-    static int sizeIndex = 2;
+    static int typeIndex = Scanner::DefaultType;
+    auto const kind = Scanner::Types[static_cast<std::size_t>(typeIndex)].kind;
 
     ImGuiIO &io = ImGui::GetIO();
     ImVec2 const display = io.DisplaySize;
@@ -131,29 +134,34 @@ void drawScanner(ILogger &logger, Process &process)
                 ImGui::SameLine();
         }
     }
-    char const *kindLabels[] = {Str::KindSigned, Str::KindUnsigned, Str::KindFloat};
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::Combo(Str::LabelInterpretation, &kind, kindLabels, 3);
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::Combo(Str::LabelSize, &sizeIndex, Str::SizeNames.data(), static_cast<int>(Str::SizeNames.size()));
+    ImGui::Combo(Str::LabelType,
+                 &typeIndex,
+                 [](void *, int index, char const **name)
+                 {
+                     *name = Scanner::Types[static_cast<std::size_t>(index)].name;
+                     return true;
+                 },
+                 nullptr,
+                 static_cast<int>(Scanner::Types.size()));
 
-    auto const size = Scanner::Sizes[static_cast<std::size_t>(sizeIndex)];
+    auto const type = Scanner::Types[static_cast<std::size_t>(typeIndex)];
     Scanner::Pattern pattern{};
     std::string parseError;
-    bool const patternValid = Scanner::makePattern(valueText, kind, size, pattern, parseError);
+    bool const patternValid = Scanner::makePattern(valueText, type.kind, type.size, pattern, parseError);
 
     if (ImGui::Button(Str::BtnNewScan, ImVec2{-1.0f, 0.0f}))
     {
         Scanner::clearResults();
         if (patternValid)
-            Scanner::startInitialScan(process, pattern, size, kind);
+            Scanner::startInitialScan(process, pattern, type.size, type.kind);
         else
             Scanner::setStatus(parseError);
     }
 
     ImGui::BeginDisabled(!hasResults || !patternValid || state.scanning);
     if (ImGui::Button(Str::BtnFilter, ImVec2{-1.0f, 0.0f}))
-        Scanner::startRefineScan(process, pattern, size);
+        Scanner::startRefineScan(process, pattern, type.size);
     ImGui::EndDisabled();
 
     ImGui::BeginDisabled(!hasResults || state.scanning);
@@ -179,7 +187,7 @@ void drawScanner(ILogger &logger, Process &process)
             {
                 ImGui::PushID(static_cast<int>(entry.address & 0x7fffffff));
                 drawEntry(process, entry);
-                drawSetButton(process, entry, valueText, kind);
+                drawSetButton(process, entry, valueText, type);
                 ImGui::SameLine();
                 if (ImGui::SmallButton(Str::BtnSave))
                     Scanner::save(entry);
@@ -199,7 +207,12 @@ void drawScanner(ILogger &logger, Process &process)
                 auto const entry = saved[i];
                 ImGui::PushID(static_cast<int>(i));
                 drawEntry(process, entry);
-                drawSetButton(process, entry, valueText, kind);
+                bool frozen = entry.frozen;
+                if (ImGui::Checkbox(Str::LabelFrozen, &frozen))
+                    Scanner::setFrozen(process, entry, frozen);
+                ImGui::SameLine();
+                if (drawSetButton(process, entry, valueText, type))
+                    Scanner::changeSaved(process, entry, {entry.address, type.size, type.kind});
                 ImGui::SameLine();
                 if (ImGui::SmallButton(Str::BtnRemove))
                     Scanner::removeSaved(entry);

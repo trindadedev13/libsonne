@@ -21,8 +21,7 @@ enum Id : VulkUIID
     IdScanPage,
     IdResultList,
     IdSavedList,
-    IdKind,
-    IdSize,
+    IdType,
     IdNewScan,
     IdFilter,
     IdSaveAll,
@@ -31,12 +30,12 @@ enum Id : VulkUIID
     IdSavedBar,
     IdEditPage,
     IdEditBar,
-    IdEditKind,
+    IdEditType,
     IdWrite,
     IdCancel,
     IdKeypad = 100, // one for each key
     IdEditKeypad = 200,
-    IdResults = 0x10000, // two for each row on the screen, by its index
+    IdResults = 0x10000, // three for each row on the screen, by its index
     IdSaved = 0x40000000
 };
 
@@ -58,24 +57,24 @@ bool button(VulkUI *ui,
     return m3_button(ui, id, place, label, &look);
 }
 
-void choose(VulkUI *ui,
-            VulkUIID id,
-            VulkUIRect place,
-            char const *const *labels,
-            int count,
-            int &selected,
-            bool enabled)
+// Returns the one that was clicked, or -1. selected may be none of them.
+int choose(VulkUI *ui,
+           VulkUIID id,
+           VulkUIRect place,
+           char const *const *labels,
+           int count,
+           int selected,
+           bool enabled)
 {
     M3ButtonGroup group{};
     group.labels = labels;
     group.n = count;
-    group.on = 1u << selected;
+    group.on = selected >= 0 && selected < count ? 1u << selected : 0;
+    group.size = M3_XSMALL;
     group.style = M3_TONAL;
     group.connected = true;
     group.disabled = !enabled;
-    int const hit = m3_button_group(ui, id, place, &group);
-    if (hit >= 0)
-        selected = hit;
+    return m3_button_group(ui, id, place, &group);
 }
 
 void caption(VulkUI *ui, VulkUIColumn &column, char const *text)
@@ -129,11 +128,27 @@ void keypad(VulkUI *ui,
     }
 }
 
-void chooseKind(VulkUI *ui, VulkUIID id, VulkUIColumn &page, int &kind, bool enabled)
+void chooseType(VulkUI *ui, VulkUIID id, VulkUIColumn &page, int &selected, bool enabled)
 {
-    caption(ui, page, Str::LabelInterpretation);
-    char const *const kinds[] = {Str::KindSignedShort, Str::KindUnsignedShort, Str::KindFloatShort};
-    choose(ui, id, vulkui_next(&page, m3_button_height(ui, M3_SMALL)), kinds, 3, kind, enabled);
+    // the signed ones, the unsigned ones and the others
+    static constexpr int Rows[][2] = {{0, 4}, {4, 4}, {8, 2}};
+
+    caption(ui, page, Str::LabelType);
+    for (auto const &[first, count] : Rows)
+    {
+        char const *labels[4]{};
+        for (int i = 0; i < count; ++i)
+            labels[i] = Scanner::Types[static_cast<std::size_t>(first + i)].name;
+        int const hit = choose(ui,
+                               vulkui_sub_id(id, static_cast<uint32_t>(first)),
+                               vulkui_next(&page, m3_button_height(ui, M3_XSMALL)),
+                               labels,
+                               count,
+                               selected - first,
+                               enabled);
+        if (hit >= 0)
+            selected = first + hit;
+    }
 }
 
 void showError(VulkUI *ui, VulkUIColumn &page, std::string const &error)
@@ -276,17 +291,13 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     auto page = vulkui_scroll_begin(ui, IdScanPage, area, gap);
     page.y += gap;
 
-    keypad(ui, IdKeypad, page, _text, sizeof _text, _kind, idle);
+    keypad(ui, IdKeypad, page, _text, sizeof _text, Scanner::Types[static_cast<std::size_t>(_type)].kind, idle);
+    chooseType(ui, IdType, page, _type, idle);
 
-    chooseKind(ui, IdKind, page, _kind, idle);
-    caption(ui, page, Str::LabelSizeBytes);
-    char const *const sizes[] = {"1", "2", "4", "8"};
-    choose(ui, IdSize, vulkui_next(&page, buttonHeight), sizes, 4, _size, idle);
-
-    auto const size = Scanner::Sizes[static_cast<std::size_t>(_size)];
+    auto const type = Scanner::Types[static_cast<std::size_t>(_type)];
     Scanner::Pattern pattern{};
     std::string error;
-    bool const valid = Scanner::makePattern(_text, _kind, size, pattern, error);
+    bool const valid = Scanner::makePattern(_text, type.kind, type.size, pattern, error);
 
     if (!valid)
         showError(ui, page, error);
@@ -295,7 +306,7 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     {
         Scanner::clearResults();
         if (valid)
-            Scanner::startInitialScan(_process, pattern, size, _kind);
+            Scanner::startInitialScan(_process, pattern, type.size, type.kind);
         else
             Scanner::setStatus(error);
         vulkui_animate(ui); // the state above is already old
@@ -307,7 +318,7 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
                M3_TONAL,
                idle && hasResults && valid))
     {
-        Scanner::startRefineScan(_process, pattern, size);
+        Scanner::startRefineScan(_process, pattern, type.size);
         vulkui_animate(ui);
     }
     if (button(ui,
@@ -353,8 +364,8 @@ void ScannerPanel::drawResults(VulkUI *ui, VulkUIRect area, Scanner::State const
              auto const visible = Scanner::results(first, n);
              for (std::size_t i = 0; i < visible.size(); ++i)
              {
-                 auto const id = IdResults + 2 * static_cast<VulkUIID>(first + i);
-                 if (drawEntry(ui, id, placeOf(first + i), visible[i], Str::BtnSave))
+                 auto const id = IdResults + 3 * static_cast<VulkUIID>(first + i);
+                 if (drawEntry(ui, id, placeOf(first + i), visible[i], false))
                      Scanner::save(visible[i]);
              }
          });
@@ -373,8 +384,8 @@ void ScannerPanel::drawSaved(VulkUI *ui, VulkUIRect area, Scanner::State const &
              auto const visible = Scanner::saved(first, n);
              for (std::size_t i = 0; i < visible.size(); ++i)
              {
-                 auto const id = IdSaved + 2 * static_cast<VulkUIID>(first + i);
-                 if (drawEntry(ui, id, placeOf(first + i), visible[i], Str::BtnRemove))
+                 auto const id = IdSaved + 3 * static_cast<VulkUIID>(first + i);
+                 if (drawEntry(ui, id, placeOf(first + i), visible[i], true))
                      Scanner::removeSaved(visible[i]);
              }
          });
@@ -384,8 +395,9 @@ bool ScannerPanel::drawEntry(VulkUI *ui,
                              VulkUIID id,
                              VulkUIRect row,
                              Scanner::Entry const &entry,
-                             char const *action)
+                             bool isSaved)
 {
+    char const *const action = isSaved ? Str::BtnRemove : Str::BtnSave;
     auto const &theme = *vulkui_theme(ui);
     float const actionWidth = m3_button_width(ui, action, nullptr);
     float const editWidth = m3_button_width(ui, Str::BtnEdit, nullptr);
@@ -395,16 +407,27 @@ bool ScannerPanel::drawEntry(VulkUI *ui,
     float const half = row.h / 2;
     float const inset = vulkui_dp(ui, 6);
 
+    float const boxWidth = isSaved ? vulkui_dp(ui, 40) : 0;
     auto const address = std::format("0x{:X}", entry.address);
     std::string value;
     bool const readable = Scanner::describe(_process, entry, value);
-    vulkui_label(ui, VULKUI_BODY_LARGE, {row.x, row.y + inset, textWidth, half - inset}, VULKUI_LEFT, theme.on_surface, address.c_str(), false);
-    vulkui_label(ui, VULKUI_BODY_SMALL, {row.x, row.y + half, textWidth, half - inset}, VULKUI_LEFT, readable ? theme.on_surface_variant : theme.error, value.c_str(), false);
+    vulkui_label(ui, VULKUI_BODY_LARGE, {row.x + boxWidth, row.y + inset, textWidth - boxWidth, half - inset}, VULKUI_LEFT, theme.on_surface, address.c_str(), false);
+    vulkui_label(ui, VULKUI_BODY_SMALL, {row.x + boxWidth, row.y + half, textWidth - boxWidth, half - inset}, VULKUI_LEFT, readable ? theme.on_surface_variant : theme.error, value.c_str(), false);
+
+    if (isSaved)
+    {
+        bool frozen = entry.frozen;
+        if (m3_checkbox(ui, id + 2, {row.x - vulkui_dp(ui, 8), row.y, boxWidth + vulkui_dp(ui, 4), row.h}, &frozen, nullptr))
+        {
+            Scanner::setFrozen(_process, entry, frozen);
+            vulkui_animate(ui);
+        }
+    }
 
     vulkui_animate_after(ui, ValueRefresh);
     if (button(ui, id, {row.x + textWidth, y, editWidth, height}, Str::BtnEdit, M3_TEXT, readable))
     {
-        edit(entry);
+        edit(entry, isSaved);
         vulkui_animate(ui);
     }
     bool const clicked =
@@ -414,9 +437,10 @@ bool ScannerPanel::drawEntry(VulkUI *ui,
     return clicked;
 }
 
-void ScannerPanel::edit(Scanner::Entry const &entry)
+void ScannerPanel::edit(Scanner::Entry const &entry, bool isSaved)
 {
     _editing = entry;
+    _editingSaved = isSaved;
     std::string value;
     if (!Scanner::readValue(_process, entry, value) || value.size() >= sizeof _newText)
         value = "0";
@@ -428,46 +452,55 @@ void ScannerPanel::drawEditor(VulkUI *ui, VulkUIRect area)
     auto const &theme = *vulkui_theme(ui);
     float const gap = vulkui_dp(ui, 8);
     float const buttonHeight = m3_button_height(ui, M3_SMALL);
-    auto page = vulkui_scroll_begin(ui, IdEditPage, area, gap);
-    page.y += gap;
 
-    auto const title = std::format("0x{:X}, {}", _editing->address, _editing->size == 1 ? "1 byte" : std::format("{} bytes", _editing->size));
-    vulkui_label(ui, VULKUI_TITLE_MEDIUM, vulkui_next(&page, vulkui_dp(ui, 24)), VULKUI_LEFT, theme.on_surface, title.c_str(), false);
-    std::string value;
-    bool const readable = Scanner::describe(_process, *_editing, value);
-    vulkui_label(ui, VULKUI_BODY_SMALL, vulkui_next(&page, vulkui_dp(ui, 16)), VULKUI_LEFT, readable ? theme.on_surface_variant : theme.error, value.c_str(), false);
-    vulkui_animate_after(ui, ValueRefresh);
-
-    keypad(ui, IdEditKeypad, page, _newText, sizeof _newText, _editing->kind, true);
-
-    int kind = _editing->kind;
-    chooseKind(ui, IdEditKind, page, kind, true);
-    if (kind != _editing->kind)
-    {
-        // the same bytes are another number now
-        auto entry = *_editing;
-        entry.kind = kind;
-        edit(entry);
-        vulkui_animate(ui);
-    }
+    // the buttons are always seen: only what is over them scrolls
+    VulkUIRect const buttons{area.x, area.y + area.h - buttonHeight - gap, area.w, buttonHeight};
+    area.h = std::max(0.0f, area.h - buttonHeight - 2 * gap);
 
     Scanner::Pattern pattern{};
     std::string error;
     bool const valid = Scanner::makePattern(_newText, _editing->kind, _editing->size, pattern, error);
-    if (!valid)
-        showError(ui, page, error);
+    auto const address = std::format("0x{:X}", _editing->address);
+    std::string value;
+    bool const readable = Scanner::describe(_process, *_editing, value);
+    vulkui_animate_after(ui, ValueRefresh);
 
-    auto const place = vulkui_next(&page, buttonHeight);
-    bool const cancel = button(ui, IdCancel, vulkui_split(place, 0, 2, gap), Str::BtnCancel, M3_OUTLINED, true);
-    bool const write = button(ui, IdWrite, vulkui_split(place, 1, 2, gap), Str::BtnWrite, M3_FILLED, valid);
+    auto page = vulkui_scroll_begin(ui, IdEditPage, area, gap);
+    page.y += gap;
+    vulkui_label(ui, VULKUI_TITLE_MEDIUM, vulkui_next(&page, vulkui_dp(ui, 24)), VULKUI_LEFT, theme.on_surface, address.c_str(), false);
+    vulkui_label(ui,
+                 VULKUI_BODY_SMALL,
+                 vulkui_next(&page, vulkui_dp(ui, 16)),
+                 VULKUI_LEFT,
+                 valid && readable ? theme.on_surface_variant : theme.error,
+                 valid ? value.c_str() : error.c_str(),
+                 false);
 
+    keypad(ui, IdEditKeypad, page, _newText, sizeof _newText, _editing->kind, true);
+
+    int const before = Scanner::typeOf(*_editing);
+    int type = before;
+    chooseType(ui, IdEditType, page, type, true);
     vulkui_scroll_end(ui, IdEditPage, &page);
     scrollbar(ui, IdEditBar, area, IdEditPage);
 
+    bool const cancel = button(ui, IdCancel, vulkui_split(buttons, 0, 2, gap), Str::BtnCancel, M3_OUTLINED, true);
+    bool const write = button(ui, IdWrite, vulkui_split(buttons, 1, 2, gap), Str::BtnWrite, M3_FILLED, valid);
+
+    if (type != before)
+    {
+        // the same bytes are another number now
+        auto entry = *_editing;
+        entry.size = Scanner::Types[static_cast<std::size_t>(type)].size;
+        entry.kind = Scanner::Types[static_cast<std::size_t>(type)].kind;
+        if (_editingSaved)
+            Scanner::changeSaved(_process, *_editing, entry);
+        edit(entry, _editingSaved);
+    }
     // if it could not be written it stays open, and the status tells why
-    if (cancel || (write && Scanner::writeValue(_process, *_editing, _newText)))
+    else if (cancel || (write && Scanner::writeValue(_process, *_editing, _newText)))
         _editing.reset();
-    if (cancel || write)
+    if (type != before || cancel || write)
         vulkui_animate(ui);
 }
 
