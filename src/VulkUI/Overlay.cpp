@@ -549,7 +549,7 @@ public:
                 x = static_cast<int>(std::lround(window.x));
                 y = static_cast<int>(std::lround(window.y));
             }
-            layer.compositor.draw(screen.width, screen.height, x, y, size.width, size.height);
+            layer.compositor.draw(screen.width, screen.height, x, y, size.width, size.height, {VulkUIExt::WindowRadius * density(), VulkUIExt::WindowBlur * density()});
         }
     }
 
@@ -620,7 +620,7 @@ private:
     static void drawKeypad(VulkUI *ui)
     {
         auto const *frame = vulkui_current_frame(ui);
-        keypad().draw(ui, {0, 0, frame->width, frame->height});
+        keypad().draw(ui, {0, 0, frame->width, frame->height}, true);
     }
 
     static void runPanel(Process &process, ILogger &logger, Window &window)
@@ -635,7 +635,7 @@ private:
            logger,
            [&](VulkUI *ui)
            {
-               panel.draw(ui, Str::WindowTitle);
+               panel.draw(ui, Str::WindowTitle, true); // by the compositor
            }}
             .run();
     }

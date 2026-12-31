@@ -12,6 +12,14 @@ namespace Sonne::VulkUIExt
 // The look of everything here, in the app and over a game. Call it in each frame, before the rest.
 void useLook(VulkUI *, VulkUIAppearance);
 
+// How much of what is behind a window is blurred, in dp.
+constexpr float WindowBlur = 14.0f;
+constexpr float WindowRadius = 16.0f; // of its corners
+
+// The background of a window that floats, with its border. isBlurred: what is behind it is, so it
+// can be seen; if not, it is opaque, to be read over anything.
+void drawWindow(VulkUI *, VulkUIRect all, bool isBlurred);
+
 enum class Look
 {
     Text,

@@ -34,7 +34,7 @@ public:
     int revision() const;
 
     // Between vulkui_begin() and vulkui_end().
-    void draw(VulkUI *, VulkUIRect all);
+    void draw(VulkUI *, VulkUIRect all, bool isBlurred = false);
 
 private:
     mutable std::mutex _mutex;

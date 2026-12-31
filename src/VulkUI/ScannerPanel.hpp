@@ -29,7 +29,8 @@ public:
     ScannerPanel &operator=(ScannerPanel const &) = delete;
 
     // Between vulkui_begin() and vulkui_end(). There is space for a button at each side of the title.
-    void draw(VulkUI *, char const *title);
+    // isBlurred: see VulkUIExt::drawWindow()
+    void draw(VulkUI *, char const *title, bool isBlurred = false);
 
     // The keypad is open for a text of this panel.
     bool isTyping() const;

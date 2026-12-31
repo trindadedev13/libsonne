@@ -182,22 +182,21 @@ void ScannerPanel::stopEditing()
     _keypad.close(_newText);
 }
 
-void ScannerPanel::draw(VulkUI *ui, char const *title)
+void ScannerPanel::draw(VulkUI *ui, char const *title, bool isBlurred)
 {
     auto const &frame = *vulkui_current_frame(ui);
     auto const &theme = *vulkui_theme(ui);
     VulkUIRect const all{0, 0, frame.width, frame.height};
-    float const radius = vulkui_dp(ui, 16);
+    float const radius = vulkui_dp(ui, VulkUIExt::WindowRadius);
     float const header = vulkui_dp(ui, HeaderDp);
     float const side = vulkui_dp(ui, 34); // for a button
 
-    vulkui_draw_rect(ui, all, radius, theme.surface_container);
+    VulkUIExt::drawWindow(ui, all, isBlurred);
     vulkui_push_round_clip(ui, all, radius);
     vulkui_label(ui, VULKUI_LABEL_LARGE, {side, 0, all.w - 2 * side, header}, VULKUI_CENTER, theme.on_surface_variant, title, false);
     vulkui_divider(ui, {0, header, all.w, vulkui_dp(ui, 1)});
     drawContent(ui, {0, header, all.w, all.h - header});
     vulkui_pop_clip(ui);
-    vulkui_draw_outline(ui, all, radius, vulkui_dp(ui, 1), theme.outline_variant);
 }
 
 void ScannerPanel::drawContent(VulkUI *ui, VulkUIRect all)

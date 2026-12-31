@@ -1,6 +1,7 @@
 #include "GlCompositor.hpp"
 
 #include <EGL/egl.h>
+#include <algorithm>
 
 namespace Sonne
 {
@@ -33,6 +34,67 @@ void main()
 }
 )";
 
+#define PRECISION                       \
+    "#version 100\n"                    \
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" \
+    "precision highp float;\n"          \
+    "#else\n"                           \
+    "precision mediump float;\n"        \
+    "#endif\n"
+
+// To a quarter of each side: each sample is already the mean of 4 pixels.
+constexpr char const *ShrinkShader = PRECISION R"(
+uniform sampler2D image;
+uniform vec2 pixel;
+varying vec2 uv;
+void main()
+{
+    vec3 sum = texture2D(image, uv + pixel * vec2(-1.0, -1.0)).rgb + texture2D(image, uv + pixel * vec2(1.0, -1.0)).rgb +
+               texture2D(image, uv + pixel * vec2(-1.0, 1.0)).rgb + texture2D(image, uv + pixel * vec2(1.0, 1.0)).rgb;
+    gl_FragColor = vec4(sum * 0.25, 1.0);
+}
+)";
+
+// In one direction. sigma: in pixels.
+constexpr char const *BlurShader = PRECISION R"(
+uniform sampler2D image;
+uniform vec2 pixel;
+uniform float sigma;
+varying vec2 uv;
+void main()
+{
+    vec3 sum = vec3(0.0);
+    float all = 0.0;
+    for (int i = -6; i <= 6; ++i)
+    {
+        float at = float(i);
+        float weight = exp(-at * at / (2.0 * sigma * sigma));
+        sum += texture2D(image, uv + pixel * at).rgb * weight;
+        all += weight;
+    }
+    gl_FragColor = vec4(sum / all, 1.0);
+}
+)";
+
+// The colors are stronger, as in the glass of VulkUI. color.a: 1 is only the color.
+constexpr char const *GlassShader = PRECISION R"(
+uniform sampler2D image;
+uniform vec2 size;
+uniform float corner;
+uniform vec4 color;
+varying vec2 uv;
+void main()
+{
+    vec3 c = texture2D(image, vec2(uv.x, 1.0 - uv.y)).rgb;
+    c = clamp(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.5), 0.0, 1.0);
+    c = mix(c, color.rgb, color.a);
+    vec2 away = abs(uv - 0.5) * size - size * 0.5 + corner;
+    float outside = length(max(away, 0.0)) + min(max(away.x, away.y), 0.0) - corner;
+    float cover = clamp(0.5 - outside, 0.0, 1.0);
+    gl_FragColor = vec4(c, 1.0) * cover;
+}
+)";
+
 GLuint compile(GLenum type, char const *source)
 {
     GLuint const shader = glCreateShader(type);
@@ -41,10 +103,10 @@ GLuint compile(GLenum type, char const *source)
     return shader;
 }
 
-GLuint link()
+GLuint link(char const *fragmentShader)
 {
     GLuint const vertex = compile(GL_VERTEX_SHADER, VertexShader);
-    GLuint const fragment = compile(GL_FRAGMENT_SHADER, FragmentShader);
+    GLuint const fragment = compile(GL_FRAGMENT_SHADER, fragmentShader);
     GLuint const program = glCreateProgram();
     glAttachShader(program, vertex);
     glAttachShader(program, fragment);
@@ -123,7 +185,10 @@ public:
         if (_es3)
         {
             _framebuffer = get(GL_DRAW_FRAMEBUFFER_BINDING);
+            _readFramebuffer = get(GL_READ_FRAMEBUFFER_BINDING);
             _sampler = get(GL_SAMPLER_BINDING);
+            _unpackBuffer = get(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0); // a new texture would come from it
             _vertexArray = get(GL_VERTEX_ARRAY_BINDING);
             glBindVertexArray(0); // the attribute 0 below is the one of this one
             glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_DIVISOR, &_divisor);
@@ -152,7 +217,9 @@ public:
             glVertexAttribDivisor(0, _divisor);
             glBindVertexArray(_vertexArray);
             glBindSampler(0, _sampler);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, _unpackBuffer);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _framebuffer);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, _readFramebuffer);
         }
         else
         {
@@ -178,6 +245,7 @@ private:
     GLint _blendSrcRgb, _blendDstRgb, _blendSrcAlpha, _blendDstAlpha;
     GLint _blendEquationRgb, _blendEquationAlpha;
     GLint _arrayBuffer, _framebuffer;
+    GLint _readFramebuffer = 0, _unpackBuffer = 0;
     GLint _sampler = 0, _vertexArray = 0, _divisor = 0;
     GLint _enabled = 0, _size = 4, _type = GL_FLOAT, _normalized = 0, _stride = 0, _buffer = 0;
     void *_pointer = nullptr;
@@ -194,8 +262,15 @@ bool GlCompositor::begin(void *context, bool isEs3)
     // what there was went away with its context
     _context = context;
     _es3 = isEs3;
-    _program = link();
+    _program = link(FragmentShader);
     _texture = 0;
+    _shrink = link(ShrinkShader);
+    _blur = link(BlurShader);
+    _glass = link(GlassShader);
+    _framebuffer = 0;
+    _behind = _quarter = _small = _other = {};
+    _canBlur = _shrink && _blur && _glass;
+    _tested = false;
     _imageChanged = true;
     return _program != 0;
 }
@@ -206,7 +281,107 @@ void GlCompositor::setImage(GLeglImageOES image)
     _imageChanged = true;
 }
 
-void GlCompositor::draw(int surfaceWidth, int surfaceHeight, int x, int y, int width, int height)
+void GlCompositor::bindFramebuffer(GLuint framebuffer)
+{
+    // in ES 3 it is the one to read from too
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+}
+
+void GlCompositor::resize(Target &target, GLenum format, int width, int height)
+{
+    if (!target.texture)
+    {
+        glGenTextures(1, &target.texture);
+        glBindTexture(GL_TEXTURE_2D, target.texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, target.texture);
+    if (target.width == width && target.height == height)
+        return;
+    target.width = width;
+    target.height = height;
+    if (format == GL_RGB)
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width, height, 0); // as the surface is
+    else
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+}
+
+// From the bottom left corner. The result is in _small.
+bool GlCompositor::blurBehind(int x, int y, int width, int height, float radius)
+{
+    if (!_canBlur)
+        return false;
+    if (!_tested) // what the game left there is not of this
+        for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i)
+            ;
+
+    constexpr int Shrink = 4;
+    auto const part = [](int size)
+    {
+        return std::max(1, (size + Shrink - 1) / Shrink);
+    };
+    resize(_behind, GL_RGB, width, height);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, width, height);
+    resize(_quarter, GL_RGBA, part(width), part(height));
+    resize(_small, GL_RGBA, part(_quarter.width), part(_quarter.height));
+    resize(_other, GL_RGBA, _small.width, _small.height);
+
+    if (!_framebuffer)
+        glGenFramebuffers(1, &_framebuffer);
+    bindFramebuffer(_framebuffer);
+    Capability const blend{GL_BLEND, false};
+    auto const pass = [&](GLuint program, Target const &from, Target const &to, float across, float up)
+    {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to.texture, 0);
+        glBindTexture(GL_TEXTURE_2D, from.texture);
+        glViewport(0, 0, to.width, to.height);
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "image"), 0);
+        glUniform4f(glGetUniformLocation(program, "place"), -1, -1, 2, 2);
+        glUniform2f(glGetUniformLocation(program, "pixel"), across / from.width, up / from.height);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    };
+    pass(_shrink, _behind, _quarter, 1, 1);
+    pass(_shrink, _quarter, _small, 1, 1);
+    glUseProgram(_blur);
+    glUniform1f(glGetUniformLocation(_blur, "sigma"), std::max(0.5f, radius / (Shrink * Shrink)));
+    pass(_blur, _small, _other, 1, 0);
+    pass(_blur, _other, _small, 0, 1);
+
+    if (!_tested)
+    {
+        _tested = true;
+        // a surface may be of a format that can not be copied
+        _canBlur = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+    }
+    bindFramebuffer(0);
+    return _canBlur;
+}
+
+void GlCompositor::drawGlass(int surfaceWidth, int surfaceHeight, int x, int y, int width, int height, Glass glass)
+{
+    bool const blurred = blurBehind(x, surfaceHeight - y - height, width, height, glass.blur);
+    if (!_glass)
+        return;
+    glViewport(0, 0, surfaceWidth, surfaceHeight);
+    glUseProgram(_glass);
+    glBindTexture(GL_TEXTURE_2D, _small.texture);
+    glUniform1i(glGetUniformLocation(_glass, "image"), 0);
+    glUniform4f(glGetUniformLocation(_glass, "color"), 0.11f, 0.11f, 0.12f, blurred ? 0.0f : 1.0f);
+    glUniform2f(glGetUniformLocation(_glass, "size"), static_cast<float>(width), static_cast<float>(height));
+    glUniform1f(glGetUniformLocation(_glass, "corner"), glass.corner);
+    glUniform4f(glGetUniformLocation(_glass, "place"),
+                2.0f * x / surfaceWidth - 1.0f,
+                1.0f - 2.0f * y / surfaceHeight,
+                2.0f * width / surfaceWidth,
+                -2.0f * height / surfaceHeight);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void GlCompositor::draw(int surfaceWidth, int surfaceHeight, int x, int y, int width, int height, Glass glass)
 {
     static auto const setTextureImage = reinterpret_cast<PFNGLEGLIMAGETARGETTEXTURE2DOESPROC>(
         eglGetProcAddress("glEGLImageTargetTexture2DOES"));
@@ -222,14 +397,19 @@ void GlCompositor::draw(int surfaceWidth, int surfaceHeight, int x, int y, int w
 
     if (_es3)
     {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBindSampler(0, 0);
         glVertexAttribDivisor(0, 0);
     }
-    else
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    }
+    bindFramebuffer(0);
+
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Corners);
+    if (glass.blur > 0)
+        drawGlass(surfaceWidth, surfaceHeight, x, y, width, height, glass);
 
     if (!_texture)
         glGenTextures(1, &_texture);
@@ -254,12 +434,6 @@ void GlCompositor::draw(int surfaceWidth, int surfaceHeight, int x, int y, int w
                 -2.0f * height / surfaceHeight);
 
     glViewport(0, 0, surfaceWidth, surfaceHeight);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glBlendEquation(GL_FUNC_ADD);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, Corners);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 

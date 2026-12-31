@@ -119,6 +119,16 @@ void useLook(VulkUI *ui, VulkUIAppearance appearance)
     vulkui_adaptive(ui, &look);
 }
 
+void drawWindow(VulkUI *ui, VulkUIRect all, bool isBlurred)
+{
+    auto const &theme = *vulkui_theme(ui);
+    float const radius = vulkui_dp(ui, WindowRadius);
+    // the text has to be read over a game that may be white
+    auto const back = isBlurred ? vulkui_with_alpha(theme.surface_container, 0.78f) : theme.surface_container;
+    vulkui_draw_rect(ui, all, radius, back);
+    vulkui_draw_outline(ui, all, radius, vulkui_dp(ui, 1), isBlurred ? vulkui_with_alpha(theme.on_surface, 0.18f) : theme.outline_variant);
+}
+
 bool button(VulkUI *ui, VulkUIID id, VulkUIRect place, Button const &button)
 {
     bool const clicked = vulkui_clicked(ui, id, place) && !button.disabled;

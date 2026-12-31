@@ -76,17 +76,15 @@ int Keypad::revision() const
     return _revision;
 }
 
-void Keypad::draw(VulkUI *ui, VulkUIRect all)
+void Keypad::draw(VulkUI *ui, VulkUIRect all, bool isBlurred)
 {
     auto const &theme = *vulkui_theme(ui);
-    float const radius = vulkui_dp(ui, 16);
     float const pad = vulkui_dp(ui, 8);
     float const gap = vulkui_dp(ui, 4);
     float const header = vulkui_dp(ui, HeaderDp);
     float const line = vulkui_dp(ui, 34);
 
-    vulkui_draw_rect(ui, all, radius, theme.surface_container);
-    vulkui_draw_outline(ui, all, radius, vulkui_dp(ui, 1), theme.outline_variant);
+    VulkUIExt::drawWindow(ui, all, isBlurred);
     vulkui_draw_rect(ui,
                      {all.x + (all.w - vulkui_dp(ui, 28)) / 2, all.y + vulkui_dp(ui, 7), vulkui_dp(ui, 28), vulkui_dp(ui, 3)},
                      vulkui_dp(ui, 1.5f),
