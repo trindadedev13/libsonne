@@ -27,7 +27,7 @@ bool apply(Process &, ILogger &);
  * Hooks eglSwapBuffers and eglCreateWindowSurface.
  *
  * Reasons:
- *   eglSwapBuffers: Draw the ImGUI Overlay.
+ *   eglSwapBuffers: Draw the overlay.
  *   eglCreateWindowSurface: Capture ANativeWindow.
  */
 bool installEglHooks(Process &, ILogger &);
@@ -36,7 +36,7 @@ bool installEglHooks(Process &, ILogger &);
  * Hooks android::InputConsumer::consume function.
  *
  * Every app event pass by this function, so hooking this
- * makes possible repassing it to ImGUI.
+ * makes possible repassing it to the overlay.
  */
 bool installAndroidHooks(Process &, ILogger &);
 

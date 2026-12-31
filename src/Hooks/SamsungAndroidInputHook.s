@@ -3,7 +3,7 @@
 // SamsungAndroidInputHook.s - InputConsumer::consume hook (AArch64 / Android)
 // ============================================================================
 //
-// Hooks android::InputConsumer::consume to forward input events to ImGui.
+// Hooks android::InputConsumer::consume to forward input events to the overlay.
 //
 // The original function uses x8 for its sret return pointer on Android 17.
 // A C++ hook could overwrite x8 when calling the original trampoline, causing
@@ -65,7 +65,7 @@ _asmHookSamsungAndroidInputConsumerConsume:
         mov     x21, x0
         mov     x22, x1
 
-        // Forward the resulting event to ImGui.
+        // Forward the resulting event to the overlay.
         mov     x0, x19
         bl      sonneAfterConsume
 

@@ -6,7 +6,7 @@
 
 #include "Elf.hpp"
 #include "Hooks.hpp"
-#include "ImGuiOverlay.hpp"
+#include "Overlay.hpp"
 #include "Logger.hpp"
 #include "Process.hpp"
 
@@ -50,7 +50,7 @@ EGLBoolean EGLAPIENTRY hookEglSwapBuffers(EGLDisplay display, EGLSurface surface
     if (!fn)
         abort();
 
-    renderImGuiOverlay(Process::getSelf(logger), logger, display, surface);
+    Overlay::render(Process::getSelf(logger), logger, display, surface);
     return fn(display, surface);
 }
 
@@ -68,7 +68,7 @@ EGLSurface EGLAPIENTRY hookEglCreateWindowSurface(EGLDisplay display,
                                     static_cast<void *>(window),
                                     static_cast<void *>(surface)));
     if (surface != EGL_NO_SURFACE)
-        setImGuiAndroidWindow(reinterpret_cast<ANativeWindow *>(window));
+        Overlay::setWindow(reinterpret_cast<ANativeWindow *>(window));
     return surface;
 }
 

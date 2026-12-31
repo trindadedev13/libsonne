@@ -6,7 +6,7 @@
 #include "Annotations.hpp"
 #include "Elf.hpp"
 #include "Hooks.hpp"
-#include "ImGuiOverlay.hpp"
+#include "Overlay.hpp"
 #include "Logger.hpp"
 #include "Process.hpp"
 
@@ -34,8 +34,8 @@ _Hidden void sonneAfterConsume(AInputEvent **event)
     if (!ev)
         return;
 
-    // pass to imgui
-    Sonne::processImGuiAndroidInputEvent(ev);
+    // pass to the overlay
+    Sonne::Overlay::processInputEvent(ev);
 }
 
 // implemented in SamsungAndroidInputHook.s
@@ -78,8 +78,8 @@ bool installAndroidHooks(Process &process, ILogger &logger)
                          gInputConsumerConsumeTrampoline,
                          static_cast<void *>(&gInputConsumerConsumeTrampoline)));
     if (ok)
-        logger.i("libinput InputConsumer::consume hook installed; events use "
-                 "ImGui_ImplAndroid_HandleInputEvent");
+        logger.i("libinput InputConsumer::consume hook installed; events go "
+                 "to the overlay");
     else
         logger.e("could not resolve or hook libinput InputConsumer::consume via Sonne::Elf::getSym "
                  "and DobbyHook");

@@ -7,6 +7,24 @@ A shared library that manipulates a running app's memory and hooks raylib functi
 - Scans process memory for `PI(π)` and replaces it with `0` (see `Main.cpp#inspectThread`)
 - Hooks raylib functions (see `Hook.cpp`)
 
+- Draws a memory scanner over the game, in its `eglSwapBuffers` (see `include/Overlay.hpp`)
+
+## Overlay
+
+The overlay is drawn with [VulkUI](https://github.com/trindadedev13/VulkUI), a submodule:
+
+```sh
+git submodule update --init
+```
+
+VulkUI draws with Vulkan, in a thread of its own, to an `AImageReader`; each image is then put over the game with OpenGL ES (see `src/VulkUI/Overlay.cpp`). Drag the panel by its title to move it.
+
+The previous one, with ImGui, is still there. Every script that builds accepts it:
+
+```sh
+SONNE_UI=imgui ./external.sh
+```
+
 ## External mode (root)
 
 `external.sh` starts the app and inject `libsonne.so` into the app's process.

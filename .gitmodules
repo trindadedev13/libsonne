@@ -1,0 +1,3 @@
+[submodule "third_party/VulkUI"]
+	path = third_party/VulkUI
+	url = https://github.com/trindadedev13/VulkUI
