@@ -64,6 +64,23 @@ bool shouldConsumeTouch(float x, float y, int action)
     return consumed;
 }
 
+void drawEntry(Process &process, Scanner::Entry const &entry)
+{
+    std::string value;
+    Scanner::describe(process, entry, value);
+    ImGui::Text("0x%llX", static_cast<unsigned long long>(entry.address));
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", value.c_str());
+}
+
+// Writes what is in the field of the value, as the chosen kind, with the size of the entry.
+void drawSetButton(Process &process, Scanner::Entry entry, char const *text, int kind)
+{
+    entry.kind = kind;
+    if (ImGui::SmallButton(Str::BtnSetValue))
+        Scanner::writeValue(process, entry, text);
+}
+
 void drawScanner(ILogger &logger, Process &process)
 {
     static char valueText[96] = "0";
@@ -129,7 +146,7 @@ void drawScanner(ILogger &logger, Process &process)
     {
         Scanner::clearResults();
         if (patternValid)
-            Scanner::startInitialScan(process, pattern, size);
+            Scanner::startInitialScan(process, pattern, size, kind);
         else
             Scanner::setStatus(parseError);
     }
@@ -158,13 +175,14 @@ void drawScanner(ILogger &logger, Process &process)
             auto const visible = Scanner::results(0, 150);
             ImGui::Text(STR_FMT_SHOWING, visible.size(), state.resultCount);
             ImGui::BeginChild(Str::IdResultList, ImVec2{0.0f, 0.0f}, ImGuiTableFlags_Borders);
-            for (auto address : visible)
+            for (auto const &entry : visible)
             {
-                ImGui::PushID(static_cast<int>(address & 0x7fffffff));
-                ImGui::Text("0x%llX", static_cast<unsigned long long>(address));
+                ImGui::PushID(static_cast<int>(entry.address & 0x7fffffff));
+                drawEntry(process, entry);
+                drawSetButton(process, entry, valueText, kind);
                 ImGui::SameLine();
                 if (ImGui::SmallButton(Str::BtnSave))
-                    Scanner::save(address, state.activeSize);
+                    Scanner::save(entry);
                 ImGui::PopID();
             }
             ImGui::EndChild();
@@ -179,12 +197,10 @@ void drawScanner(ILogger &logger, Process &process)
             for (std::size_t i = 0; i < saved.size(); ++i)
             {
                 auto const entry = saved[i];
-                std::string hex;
-                bool const readable = Scanner::readHex(process, entry, hex);
                 ImGui::PushID(static_cast<int>(i));
-                ImGui::Text("0x%llX", static_cast<unsigned long long>(entry.address));
+                drawEntry(process, entry);
+                drawSetButton(process, entry, valueText, kind);
                 ImGui::SameLine();
-                ImGui::TextDisabled(readable ? "[%s]" : "%s", hex.c_str());
                 if (ImGui::SmallButton(Str::BtnRemove))
                     Scanner::removeSaved(entry);
                 ImGui::PopID();

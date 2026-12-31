@@ -26,7 +26,7 @@ namespace Str
     inline constexpr char const *ErrBadUnsigned      = "Invalid unsigned integer.";
     inline constexpr char const *ErrUnsignedRange    = "The unsigned value does not fit in the chosen size.";
     inline constexpr char const *WindowTitle         = "Sonne - Memory Scanner";
-    inline constexpr char const *Subtitle            = "Read-only scan of this process";
+    inline constexpr char const *Subtitle            = "Scans and edits the memory of this process";
     inline constexpr char const *LabelValue          = "Value";
     inline constexpr char const *LabelInterpretation = "Interpretation";
     inline constexpr char const *LabelSize           = "Size";
@@ -42,6 +42,10 @@ namespace Str
     inline constexpr char const *BtnFilterShort      = "Keep equal to the new value";
     inline constexpr char const *BtnSaveAll          = "Save all results";
     inline constexpr char const *BtnSave             = "Save";
+    inline constexpr char const *BtnEdit             = "Edit";
+    inline constexpr char const *BtnWrite            = "Write";
+    inline constexpr char const *BtnCancel           = "Cancel";
+    inline constexpr char const *BtnSetValue         = "Set to Value";
     inline constexpr char const *BtnRemove           = "Remove";
     inline constexpr char const *TabResults          = "Results";
     inline constexpr char const *TabSaved            = "Saved";

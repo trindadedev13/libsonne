@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vulkui/vulkui.h>
 
 #include "Process.hpp"
@@ -25,9 +26,15 @@ public:
     void draw(VulkUI *);
 
 private:
+    // One address of a list: its value, a button to edit it and another one.
+    // Returns true if the other one was clicked.
+    bool drawEntry(VulkUI *, VulkUIID id, VulkUIRect row, Scanner::Entry const &, char const *action);
+    void edit(Scanner::Entry const &);
+
     void drawScan(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawResults(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawSaved(VulkUI *, VulkUIRect area, Scanner::State const &);
+    void drawEditor(VulkUI *, VulkUIRect area);
     void drawStatus(VulkUI *, VulkUIRect area, Scanner::State const &);
 
     Process &_process;
@@ -35,6 +42,9 @@ private:
     int _kind = Scanner::KindSigned;
     int _size = 2; // index of Scanner::Sizes
     int _tab = 0;
+
+    std::optional<Scanner::Entry> _editing; // instead of the tabs
+    char _newText[96] = "";
 };
 
 } // namespace Sonne

@@ -4,9 +4,9 @@
 #include <atomic>
 #include <cerrno>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -21,8 +21,9 @@ namespace
 
 std::mutex g_dataMutex;
 std::vector<Addr> g_results;
-std::vector<SavedAddress> g_saved;
+std::vector<Entry> g_saved;
 std::size_t g_activeSize = 0;
+int g_activeKind = KindSigned;
 std::string g_status = Str::Ready;
 std::atomic<bool> g_scanning{false};
 
@@ -35,7 +36,7 @@ std::vector<T> slice(std::vector<T> const &all, std::size_t first, std::size_t c
 }
 
 // g_dataMutex has to be locked
-void addSaved(SavedAddress const &entry)
+void addSaved(Entry const &entry)
 {
     if (std::find(g_saved.begin(), g_saved.end(), entry) == g_saved.end())
         g_saved.push_back(entry);
@@ -46,16 +47,19 @@ void addSaved(SavedAddress const &entry)
 State state()
 {
     std::lock_guard lock{g_dataMutex};
-    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_status};
+    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_activeKind, g_status};
 }
 
-std::vector<Addr> results(std::size_t first, std::size_t count)
+std::vector<Entry> results(std::size_t first, std::size_t count)
 {
     std::lock_guard lock{g_dataMutex};
-    return slice(g_results, first, count);
+    std::vector<Entry> entries;
+    for (auto address : slice(g_results, first, count))
+        entries.push_back({address, g_activeSize, g_activeKind});
+    return entries;
 }
 
-std::vector<SavedAddress> saved(std::size_t first, std::size_t count)
+std::vector<Entry> saved(std::size_t first, std::size_t count)
 {
     std::lock_guard lock{g_dataMutex};
     return slice(g_saved, first, count);
@@ -205,19 +209,20 @@ void setStatus(std::string text)
     g_status = std::move(text);
 }
 
-void startInitialScan(Process &process, Pattern pattern, std::size_t size)
+void startInitialScan(Process &process, Pattern pattern, std::size_t size, int kind)
 {
     if (g_scanning.exchange(true))
         return;
 
     setStatus(Str::ScanningRegions);
-    std::thread([&process, pattern, size]
+    std::thread([&process, pattern, size, kind]
                 {
                     auto found = process.scanOnce(pattern.data(), size, size);
                     {
                         std::lock_guard lock{g_dataMutex};
                         g_results = std::move(found);
                         g_activeSize = size;
+                        g_activeKind = kind;
                         g_status = Str::InitialScanDone;
                     }
                     g_scanning.store(false); })
@@ -275,39 +280,100 @@ void clearResults()
     g_status = Str::StartingNewScan;
 }
 
-void save(Addr address, std::size_t size)
+void save(Entry const &entry)
 {
     std::lock_guard lock{g_dataMutex};
-    addSaved({address, size});
+    addSaved(entry);
 }
 
 void saveAllResults()
 {
     std::lock_guard lock{g_dataMutex};
     for (auto address : g_results)
-        addSaved({address, g_activeSize});
+        addSaved({address, g_activeSize, g_activeKind});
     g_status = Str::SavedCountPrefix + std::to_string(g_saved.size()) + ".";
 }
 
-void removeSaved(SavedAddress const &entry)
+void removeSaved(Entry const &entry)
 {
     std::lock_guard lock{g_dataMutex};
     std::erase(g_saved, entry);
 }
 
-bool readHex(Process &process, SavedAddress const &entry, std::string &out)
+namespace
+{
+
+template <typename T>
+T as(Pattern const &bytes)
+{
+    T value;
+    std::memcpy(&value, bytes.data(), sizeof value);
+    return value;
+}
+
+bool readBytes(Process &process, Entry const &entry, Pattern &out)
+{
+    return process.readMemory(entry.address, out.data(), entry.size) ==
+           static_cast<ssize_t>(entry.size);
+}
+
+std::string toText(Pattern const &bytes, std::size_t size, int kind)
+{
+    // the shortest text that gives the same number back
+    if (kind == KindFloat && size == 4)
+        return std::format("{}", as<float>(bytes));
+    if (kind == KindFloat && size == 8)
+        return std::format("{}", as<double>(bytes));
+
+    auto const value = as<std::uint64_t>(bytes); // what is over the size is zero
+    if (kind == KindUnsigned)
+        return std::to_string(value);
+    auto const unused = 64 - size * 8;
+    return std::to_string(static_cast<std::int64_t>(value << unused) >> unused);
+}
+
+} // namespace
+
+bool readValue(Process &process, Entry const &entry, std::string &out)
 {
     Pattern bytes{};
-    if (process.readMemory(entry.address, bytes.data(), entry.size) !=
-        static_cast<ssize_t>(entry.size))
+    if (!readBytes(process, entry, bytes))
+        return false;
+    out = toText(bytes, entry.size, entry.kind);
+    return true;
+}
+
+bool describe(Process &process, Entry const &entry, std::string &out)
+{
+    Pattern bytes{};
+    if (!readBytes(process, entry, bytes))
     {
         out = Str::Unreadable;
         return false;
     }
-    char hex[3 * 8 + 1]{};
+    out = toText(bytes, entry.size, entry.kind) + " [";
     for (std::size_t i = 0; i < entry.size; ++i)
-        std::snprintf(hex + i * 3, sizeof(hex) - i * 3, "%02X ", bytes[i]);
-    out = hex;
+        out += std::format("{}{:02X}", i > 0 ? " " : "", bytes[i]);
+    out += "]";
+    return true;
+}
+
+bool writeValue(Process &process, Entry const &entry, char const *text)
+{
+    Pattern bytes{};
+    std::string error;
+    if (!makePattern(text, entry.kind, entry.size, bytes, error))
+    {
+        setStatus(error);
+        return false;
+    }
+    if (process.writeMemory(entry.address, bytes.data(), entry.size) !=
+        static_cast<ssize_t>(entry.size))
+    {
+        setStatus(std::format("Could not write to 0x{:X}.", entry.address));
+        return false;
+    }
+    setStatus(std::format("0x{:X} is now {}.", entry.address, text));
     return true;
 }
 

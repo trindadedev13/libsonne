@@ -217,6 +217,20 @@ ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)
     }
 }
 
+ssize_t Process::writeMemory(Addr addr, void const *src, std::size_t srcSize)
+{
+    if constexpr (Config::external)
+    {
+        return pwrite(_memFileFd, src, srcSize, addr);
+    }
+    else
+    {
+        iovec local{const_cast<void *>(src), srcSize};
+        iovec remote{reinterpret_cast<void *>(addr), srcSize};
+        return process_vm_writev(_pidInt, &local, 1, &remote, 1, 0);
+    }
+}
+
 bool Process::waitLibLoad(void)
 {
     // 60s loop

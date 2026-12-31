@@ -102,6 +102,9 @@ struct Process
 
     ssize_t readMemory(Addr addr, void *dst, std::size_t dstLen);
 
+    // Works wherever readMemory() does, also without access to /proc/<pid>/mem.
+    ssize_t writeMemory(Addr addr, void const *src, std::size_t srcLen);
+
     // Wait's Config::libName load
     bool waitLibLoad(void);
 
