@@ -93,10 +93,8 @@ void Keypad::draw(VulkUI *ui, VulkUIRect all)
                      theme.outline);
 
     char text[sizeof _text];
-    bool isAddress = false;
     {
         std::lock_guard const lock{_mutex};
-        isAddress = _kind == Scanner::KindAddress;
         std::copy(std::begin(_text), std::end(_text), text);
     }
     VulkUIRect const top{all.x + pad, all.y + header, all.w - 2 * pad, line};
@@ -108,23 +106,15 @@ void Keypad::draw(VulkUI *ui, VulkUIRect all)
 
     float const y = top.y + line + gap;
     float const height = (all.y + all.h - pad - y - 3 * gap) / 4;
-    int const columns = isAddress ? 5 : 4;
     for (int row = 0; row < 4; ++row)
-        for (int col = 0; col < columns; ++col)
+        for (int col = 0; col < 4; ++col)
         {
-            auto const *key = isAddress ? Str::HexKeys[row][col] : Str::KeypadKeys[row][col];
-            VulkUIExt::Button look{.label = key, .look = col >= 3 || row == 3 ? VulkUIExt::Look::Tonal : VulkUIExt::Look::Outlined};
-            if (isAddress && (key == Str::KeyDel || key == Str::KeyClear))
-            {
-                // the words do not fit
-                look.label = nullptr;
-                look.icon = key == Str::KeyDel ? VULKUI_ICON_BACKSPACE : VULKUI_ICON_DELETE;
-            }
+            auto const *key = Str::KeypadKeys[row][col];
             VulkUIRect const place{top.x, y + static_cast<float>(row) * (height + gap), top.w, height};
             if (!VulkUIExt::button(ui,
-                               IdKeys + static_cast<VulkUIID>(row * 5 + col),
-                               vulkui_split(place, col, columns, gap),
-                               look))
+                               IdKeys + static_cast<VulkUIID>(row * 4 + col),
+                               vulkui_split(place, col, 4, gap),
+                               {.label = key, .look = col == 3 || row == 3 ? VulkUIExt::Look::Tonal : VulkUIExt::Look::Outlined}))
                 continue;
             std::lock_guard const lock{_mutex};
             Scanner::pressKey(_text, sizeof _text, key, _kind);

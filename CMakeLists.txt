@@ -42,6 +42,7 @@ configure_file(Config.hpp.in
 add_library(sonne
     SHARED
     src/Main.cpp
+    src/PointerScan.cpp
     src/Process.cpp
     src/Scanner.cpp
     src/VulkUI/GlCompositor.cpp

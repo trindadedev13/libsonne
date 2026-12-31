@@ -1,9 +1,6 @@
 #pragma once
 
-#include <array>
 #include <optional>
-#include <string>
-#include <vector>
 #include <vulkui/vulkui.h>
 
 #include "Keypad.hpp"
@@ -41,17 +38,8 @@ public:
 private:
     void drawContent(VulkUI *, VulkUIRect all);
     void drawRail(VulkUI *, VulkUIRect area, Scanner::State const &);
-    // A text with a number: a tap on it opens the keypad. If shown is not nullptr, it is seen
-    // instead of the text. True when it was clicked.
-    bool drawValue(VulkUI *,
-                   VulkUIID id,
-                   VulkUIRect place,
-                   char *text,
-                   std::size_t size,
-                   int kind,
-                   bool enabled,
-                   char const *label = nullptr,
-                   char const *shown = nullptr);
+    // A text with a number: a tap on it opens the keypad.
+    void drawValue(VulkUI *, VulkUIID id, VulkUIRect place, char *text, std::size_t size, int kind, bool enabled);
 
     // One address of a list: its value, a button to edit it and another one. The saved ones also
     // have a box to freeze them. Returns true if the other button was clicked.
@@ -62,9 +50,10 @@ private:
     void drawScan(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawResults(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawSaved(VulkUI *, VulkUIRect area, Scanner::State const &);
-    // To save an address by its base, that may be a library, and its offset.
-    void drawFixed(VulkUI *, VulkUIRect area);
-    void drawLibraries(VulkUI *, VulkUIRect area);
+    // Finds the fixed addresses that lead to a saved one.
+    void drawFixed(VulkUI *, VulkUIRect area, Scanner::State const &);
+    void drawBases(VulkUI *, VulkUIRect area, Scanner::State const &);
+    void refreshLibraries(VulkUI *);
     void drawEditor(VulkUI *, VulkUIRect area);
     void drawStatus(VulkUI *, VulkUIRect area, Scanner::State const &);
 
@@ -79,15 +68,9 @@ private:
     bool _editingSaved = false;
     char _newText[96] = "";
 
-    char _base[96] = "0"; // used if there is no library
-    char _offset[96] = "0";
-    std::array<std::array<char, 96>, 6> _pointers{}; // what is added to each one
-    std::size_t _pointerCount = 0;
-    std::optional<Library> _library;
-    int _fixedType = Scanner::DefaultType;
-    bool _choosingLibrary = false;
-    std::vector<Library> _libraries;
-    double _searched = 0; // when, for the libraries of the saved ones
+    std::optional<Scanner::Entry> _base; // the saved one that the fixed ones have to lead to
+    bool _choosingBase = false;
+    double _searched = 0; // when, for the libraries of the fixed ones
 };
 
 } // namespace Sonne

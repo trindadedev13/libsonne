@@ -125,7 +125,7 @@ std::vector<Addr> Process::scanOnce(void const *target,
     auto selfAddr = reinterpret_cast<uintptr_t>(target);
 
     // in another process they are the addresses of something else
-    bool const isSelf = !_memory && _pidInt == getpid();
+    bool const isSelf = this->isSelf();
 
     std::vector<Addr> addrs;
     char line[512];
@@ -221,36 +221,39 @@ std::unique_ptr<Library> Process::findLibrary(std::string_view name)
     return std::make_unique<Library>(base, fPath);
 }
 
-std::string Process::readSoname(Addr base)
+template <typename Header, typename Part, typename Item>
+Library Process::readLibrary(Addr base)
 {
     auto const read = [&](Addr addr, auto &dst)
     {
         return readMemory(addr, &dst, sizeof dst) == static_cast<ssize_t>(sizeof dst);
     };
 
-    Elf64_Ehdr header{};
-    if (!read(base, header) || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
-        header.e_ident[EI_CLASS] != ELFCLASS64)
-        return {};
+    Library library{base, {}};
+    Header header{};
+    if (!read(base, header))
+        return library;
 
     Addr dynamic = 0;
     std::size_t count = 0;
     for (std::size_t i = 0; i < header.e_phnum; ++i)
     {
-        Elf64_Phdr part{};
+        Part part{};
         if (!read(base + header.e_phoff + i * sizeof part, part))
-            return {};
+            return library;
+        if (part.p_type == PT_LOAD)
+            library.size = std::max<std::size_t>(library.size, part.p_vaddr + part.p_memsz);
         if (part.p_type != PT_DYNAMIC)
             continue;
         dynamic = base + part.p_vaddr;
-        count = part.p_memsz / sizeof(Elf64_Dyn);
+        count = part.p_memsz / sizeof(Item);
     }
 
     Addr names = 0;
     std::size_t name = 0;
     for (std::size_t i = 0; i < std::min<std::size_t>(count, 256); ++i)
     {
-        Elf64_Dyn item{};
+        Item item{};
         if (!read(dynamic + i * sizeof item, item) || item.d_tag == DT_NULL)
             break;
         if (item.d_tag == DT_STRTAB)
@@ -259,60 +262,81 @@ std::string Process::readSoname(Addr base)
             name = item.d_un.d_val;
     }
     if (!names || !name)
-        return {};
+        return library;
     if (names < base) // some linkers change it to where it is
         names += base;
-
-    std::string text;
-    for (char c; text.size() < 128 && read(names + name + text.size(), c) && c;)
-        text += c;
-    return text;
+    for (char c; library.path.size() < 128 && read(names + name + library.path.size(), c) && c;)
+        library.path += c;
+    return library;
 }
 
-std::vector<Library> Process::libraries()
+Library Process::readLibrary(Addr base)
+{
+    unsigned char ident[EI_NIDENT]{};
+    if (readMemory(base, ident, sizeof ident) != static_cast<ssize_t>(sizeof ident) ||
+        std::memcmp(ident, ELFMAG, SELFMAG) != 0)
+        return {base, {}};
+    if (ident[EI_CLASS] == ELFCLASS32)
+        return readLibrary<Elf32_Ehdr, Elf32_Phdr, Elf32_Dyn>(base);
+    return readLibrary<Elf64_Ehdr, Elf64_Phdr, Elf64_Dyn>(base);
+}
+
+std::vector<Region> Process::regions()
 {
     std::string mapsText;
     auto *mapsFile = openMaps(mapsText);
     if (!mapsFile)
         return {};
 
-    std::vector<Library> found;
+    std::vector<Region> found;
     char *line = nullptr;
     std::size_t size = 0;
     while (getline(&line, &size, mapsFile) > 0)
     {
-        unsigned long start = 0, offset = 0;
+        unsigned long start = 0, end = 0, offset = 0;
         char perms[5];
-        auto const *slash = std::strchr(line, '/');
-        if (!slash || std::sscanf(line, "%lx-%*x %4s %lx", &start, perms, &offset) != 3 || perms[0] != 'r')
+        int path = 0;
+        if (std::sscanf(line, "%lx-%lx %4s %lx %*s %*s %n", &start, &end, perms, &offset, &path) != 4)
             continue;
+        std::string name{path ? line + path : ""};
+        name.resize(std::min(name.size(), name.find('\n')));
+        if (name.ends_with(" (deleted)"))
+            name.resize(name.size() - std::strlen(" (deleted)"));
+        found.push_back({start, end, perms[0] == 'r', perms[1] == 'w', perms[3] == 'p', offset, name});
+    }
+    std::free(line);
+    std::fclose(mapsFile);
+    return found;
+}
 
-        std::string path{slash, std::strcspn(slash, "\n")};
-        if (path.ends_with(" (deleted)"))
-            path.resize(path.size() - std::strlen(" (deleted)"));
+std::vector<Library> Process::libraries()
+{
+    std::vector<Library> found;
+    auto const all = regions();
+    for (auto const &region : all)
+    {
+        auto const &path = region.path;
+        bool const isApk = path.ends_with(".apk");
+        // Android can load a library without taking it out of the apk
+        if (!region.isReadable || !path.starts_with('/') || (!isApk && (!path.ends_with(".so") || region.offset != 0)))
+            continue;
         if (std::ranges::any_of(std::array{"/system/", "/system_ext/", "/product/", "/vendor/", "/apex/", "/dev/"},
                                 [&](char const *folder)
                                 { return path.starts_with(folder); }))
             continue;
 
-        if (path.ends_with(".apk"))
-        {
-            // Android can load a library without taking it out of the apk
-            auto const name = readSoname(start);
-            if (name.empty())
-                continue;
-            path += "!/" + name;
-        }
-        else if (!path.ends_with(".so") || offset != 0)
-        {
+        auto library = readLibrary(region.start);
+        if (isApk && library.path.empty())
             continue;
-        }
+        library.path = isApk ? path + "!/" + library.path : path;
+        if (!library.size) // the game may have erased its start
+            for (auto const &part : all)
+                if (part.path == path)
+                    library.size = part.end - library.base;
         if (std::ranges::none_of(found, [&](Library const &other)
-                                 { return other.path == path; }))
-            found.push_back({start, path});
+                                 { return other.path == library.path; }))
+            found.push_back(std::move(library));
     }
-    std::free(line);
-    std::fclose(mapsFile);
     return found;
 }
 

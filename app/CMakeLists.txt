@@ -25,6 +25,7 @@ add_library(sonneapp
     src/Main.cpp
     src/Screen.cpp
     src/Target.cpp
+    ../src/PointerScan.cpp
     ../src/Process.cpp
     ../src/Scanner.cpp
     ../src/VulkUI/Keypad.cpp

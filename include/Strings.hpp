@@ -36,14 +36,20 @@ namespace Str
     inline constexpr char const *Unreadable          = "[unreadable]";
 
     inline constexpr char const *TabFixed            = "Fixed";
-    inline constexpr char const *BtnAdd              = "Add to saved";
+    inline constexpr char const *BtnFind             = "New search";
+    inline constexpr char const *BtnStop             = "Stop";
+    inline constexpr char const *ChooseBase          = "Choose a saved one";
+    inline constexpr char const *NoSaved             = "Save an address first";
+    inline constexpr char const *FixedHelp           = "Choose a saved address, and Sonne looks for a fixed one that leads to it.";
+    inline constexpr char const *FixedNext           = "Right ones: run the game again, scan and save the value, choose it here and tap Filter.";
+    inline constexpr char const *PointerScanning     = "Looking for pointers…";
+    inline constexpr char const *PointersFound       = "fixed address(es) found.";
+    inline constexpr char const *NoPointers          = "No fixed address leads there.";
+    inline constexpr char const *NoneLeadsThere      = "None leads there: nothing was removed.";
     inline constexpr char const *LabelBase           = "Base";
-    inline constexpr char const *LabelOffset         = "Offset";
-    inline constexpr char const *NoLibraries         = "This app has no libraries";
     inline constexpr char const *BadPointer          = "[the pointer leads nowhere]";
     inline constexpr char const *FixedLoaded         = "fixed address(es) of this app.";
     inline constexpr char const *ErrFixedFile        = "Could not write the file of the fixed ones.";
-    inline constexpr char const *LabelPointer        = "Pointer +";
     inline constexpr char const *NotLoaded           = "[library not loaded]";
 
     // Keypad keys (also compared by name in the click handler)
@@ -57,12 +63,6 @@ namespace Str
         {"4", "5", "6", "-"},
         {"7", "8", "9", "."},
         {"0", Key00, KeyClear, KeyHex}};
-    // the ones of an address
-    inline constexpr char const *HexKeys[4][5] = {
-        {"1", "2", "3", "A", "B"},
-        {"4", "5", "6", "C", "D"},
-        {"7", "8", "9", "E", "F"},
-        {"0", Key00, "000", KeyClear, KeyDel}};
 } // namespace Str
 
 } // namespace Sonne

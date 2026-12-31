@@ -20,8 +20,7 @@ enum Kind : int
 {
     KindSigned,
     KindUnsigned,
-    KindFloat,
-    KindAddress // only for the keypad: hexadecimal, without 0x
+    KindFloat
 };
 
 using Pattern = std::array<std::uint8_t, 8>;
@@ -77,6 +76,7 @@ struct State
     std::size_t savedCount;
     std::size_t activeSize; // of the results
     int activeKind;
+    std::size_t foundCount;
     int changes; // how many times reset() worked
     std::string status;
 };
@@ -86,6 +86,7 @@ State state();
 // Up to count entries, from first on.
 std::vector<Entry> results(std::size_t first, std::size_t count);
 std::vector<Entry> saved(std::size_t first, std::size_t count);
+std::vector<Entry> found(std::size_t first, std::size_t count);
 
 bool makePattern(char const *text, int kind, std::size_t size, Pattern &out, std::string &error);
 
@@ -99,8 +100,14 @@ void clearResults();
 // The fixed ones of a library are read from the file, and written there from then on; with an empty
 // path they are not. findFixed() has to be called after it.
 bool reset(std::function<bool()> const &change, std::string file = {});
-// Looks for the libraries of the saved addresses that have none yet.
+// Looks for the libraries of the fixed addresses that have none yet.
 void findFixed(Process &);
+// Looks for the fixed addresses that lead to this one: see PointerScan. They are in found(), and in
+// another file.
+void startPointerScan(Process &, Entry const &entry);
+// Keeps the ones of found() that lead to this one. After the game runs again, only the right ones do.
+void startPointerFilter(Process &, Entry const &entry);
+void stopPointerScan();
 void startInitialScan(Process &, Pattern pattern, std::size_t size, int kind);
 void startRefineScan(Process &, Pattern pattern, std::size_t size);
 
@@ -119,8 +126,6 @@ void setFrozen(Process &, Entry const &entry, bool frozen);
 Addr addressOf(Process &, Entry const &entry);
 // The address, or library+offset, and then what is added to each pointer: a+0x10>0x8.
 std::string nameOf(Entry const &entry);
-// Hexadecimal. False: it is not a number.
-bool parseAddress(char const *text, Addr &out);
 int typeOf(Entry const &entry); // index of Types
 
 // The value that is there now, in a way that makePattern() understands. False: it can not be read.

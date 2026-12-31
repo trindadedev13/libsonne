@@ -20,10 +20,20 @@ namespace Sonne
 
 using Addr = std::uintptr_t;
 
+// A line of /proc/<pid>/maps.
+struct Region
+{
+    Addr start, end;
+    bool isReadable, isWritable, isPrivate;
+    Addr offset; // in the file
+    std::string path; // or a name as [stack]; may be empty
+};
+
 struct Library
 {
     Addr base;
     std::string path;
+    std::size_t size = 0; // in the memory; only from Process::libraries()
 
     std::string name() const
     {
@@ -117,6 +127,12 @@ struct Process
     // The ones of the app, not of the system, each one once and where it starts. The path of one
     // that is inside of an apk is apk!/name.
     std::vector<Library> libraries();
+    std::vector<Region> regions();
+    // It is the one that is running this.
+    bool isSelf() const
+    {
+        return !_memory && _pidInt == getpid();
+    }
 
     template <typename T>
     ssize_t readMemory(Addr addr, T dst)
@@ -141,8 +157,11 @@ struct Process
         return selfProc;
     }
 private:
-    // The name that the library that starts there gives to itself; empty if there is none.
-    std::string readSoname(Addr base);
+    // The library that starts there, with the name that it gives to itself, that may be empty, as
+    // its path. Without a size: there is none.
+    Library readLibrary(Addr base);
+    template <typename Header, typename Part, typename Item>
+    Library readLibrary(Addr base);
 
     // The maps, to read them line by line; text has to live as long as the file.
     std::FILE *openMaps(std::string &text);

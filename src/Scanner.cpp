@@ -18,6 +18,7 @@
 #include <thread>
 #include <utility>
 
+#include "PointerScan.hpp"
 #include "Strings.hpp"
 
 namespace Sonne::Scanner
@@ -31,6 +32,8 @@ namespace
 auto &g_dataMutex = *new std::mutex;
 auto &g_results = *new std::vector<Addr>;
 auto &g_saved = *new std::vector<Entry>;
+auto &g_found = *new std::vector<Entry>; // by the pointer scan
+std::atomic<bool> g_stopped{false};      // the pointer scan
 std::size_t g_activeSize = 0;
 int g_activeKind = KindSigned;
 int g_changes = 0;
@@ -88,16 +91,24 @@ bool writeBytes(Process &process, Entry const &entry, Pattern const &bytes)
     return address && process.writeMemory(address, bytes.data(), entry.size) == static_cast<ssize_t>(entry.size);
 }
 
-// A line for each one: library, type, offset and pointers, with tabs between them.
-void writeFixed()
+// hexadecimal
+bool parseAddress(char const *text, Addr &out)
 {
-    if (g_file.empty())
-        return;
-    auto const fresh = g_file + ".new"; // so that the old one is never half written
+    char *end = nullptr;
+    errno = 0;
+    out = std::strtoull(text, &end, 16);
+    return !errno && end != text && !*end && *text != '-';
+}
+
+// Only the fixed ones. A line for each one: library, type, offset and pointers, with tabs between
+// them.
+void writeEntries(std::string const &path, std::vector<Entry> const &entries)
+{
+    auto const fresh = path + ".new"; // so that the old one is never half written
     bool written = false;
     {
         std::ofstream file{fresh, std::ios::trunc};
-        for (auto const &entry : g_saved)
+        for (auto const &entry : entries)
         {
             if (entry.library.empty())
                 continue;
@@ -110,13 +121,26 @@ void writeFixed()
         file.close();
         written = !file.fail();
     }
-    if (!written || std::rename(fresh.c_str(), g_file.c_str()) != 0)
+    if (!written || std::rename(fresh.c_str(), path.c_str()) != 0)
         g_status = Str::ErrFixedFile;
 }
 
-void readFixed()
+void writeFixed()
 {
-    std::ifstream file{g_file};
+    if (!g_file.empty())
+        writeEntries(g_file, g_saved);
+}
+
+void writeFound()
+{
+    if (!g_file.empty())
+        writeEntries(g_file + ".found", g_found);
+}
+
+std::vector<Entry> readEntries(std::string const &path)
+{
+    std::vector<Entry> entries;
+    std::ifstream file{path};
     for (std::string line; std::getline(file, line);)
     {
         std::istringstream words{line};
@@ -140,8 +164,9 @@ void readFixed()
             entry.pointers.push_back(pointer);
         }
         if (valid)
-            addSaved(entry);
+            entries.push_back(std::move(entry));
     }
+    return entries;
 }
 
 void keepFrozen(Process &process)
@@ -216,7 +241,7 @@ bool freeze(Process &process, Entry const &entry)
 State state()
 {
     std::lock_guard lock{g_dataMutex};
-    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_activeKind, g_changes, g_status};
+    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_activeKind, g_found.size(), g_changes, g_status};
 }
 
 std::vector<Entry> results(std::size_t first, std::size_t count)
@@ -235,6 +260,12 @@ std::vector<Entry> saved(std::size_t first, std::size_t count)
     for (auto &entry : entries)
         entry.frozen = findFrozen(entry) != g_frozen.end();
     return entries;
+}
+
+std::vector<Entry> found(std::size_t first, std::size_t count)
+{
+    std::lock_guard lock{g_dataMutex};
+    return slice(g_found, first, count);
 }
 
 bool makePattern(char const *text,
@@ -336,14 +367,6 @@ void pressKey(char *text, std::size_t textSize, char const *key, int kind)
         text[0] = '0';
         text[1] = 'x';
         text[2] = '\0';
-    }
-    else if (kind == KindAddress)
-    {
-        if (std::strcmp(text, "0") == 0)
-            text[0] = '\0';
-        // more digits do not fit in an address
-        if (std::strlen(text) + std::strlen(key) <= 2 * sizeof(Addr) && std::strspn(key, "0123456789ABCDEF") == std::strlen(key))
-            std::strcat(text, key);
     }
     else if (std::strcmp(key, Str::Key00) == 0 && length + 2 < textSize)
     {
@@ -459,8 +482,13 @@ bool reset(std::function<bool()> const &change, std::string file)
             g_frozen.clear();
             g_activeSize = 0;
             g_file = std::move(file);
+            g_found.clear();
             if (!g_file.empty())
-                readFixed();
+            {
+                for (auto const &entry : readEntries(g_file))
+                    addSaved(entry);
+                g_found = readEntries(g_file + ".found");
+            }
             g_status = g_saved.empty() ? Str::Ready : std::format("{} {}", g_saved.size(), Str::FixedLoaded);
             ++g_changes;
         }
@@ -478,7 +506,7 @@ void findFixed(Process &process)
     int changes = 0;
     {
         std::lock_guard lock{g_dataMutex};
-        if (std::ranges::none_of(g_saved, isLost))
+        if (std::ranges::none_of(g_saved, isLost) && std::ranges::none_of(g_found, isLost))
             return;
         changes = g_changes;
     }
@@ -487,14 +515,114 @@ void findFixed(Process &process)
     std::lock_guard lock{g_dataMutex};
     if (changes != g_changes)
         return; // they are of the process before
-    for (auto &entry : g_saved)
-        if (isLost(entry))
-            for (auto const &library : libraries)
-                if (library.name() == entry.library)
+    for (auto *entries : {&g_saved, &g_found})
+        for (auto &entry : *entries)
+            if (isLost(entry))
+                for (auto const &library : libraries)
+                    if (library.name() == entry.library)
+                    {
+                        entry.address = library.base + entry.offset;
+                        break;
+                    }
+}
+
+void startPointerScan(Process &process, Entry const &entry)
+{
+    if (g_scanning.exchange(true))
+        return;
+
+    g_stopped = false;
+    setStatus(Str::PointerScanning);
+    std::thread([&process, entry]
                 {
-                    entry.address = library.base + entry.offset;
-                    break;
-                }
+                    auto const address = addressOf(process, entry);
+                    std::vector<std::pair<Addr, Addr>> own;
+                    {
+                        std::lock_guard lock{g_dataMutex};
+                        g_found.clear();
+                        // what is kept here also has the address
+                        auto const ignore = [&](auto const &list)
+                        {
+                            auto const start = reinterpret_cast<Addr>(list.data());
+                            own.emplace_back(start, start + list.capacity() * sizeof list[0]);
+                        };
+                        if (process.isSelf())
+                        {
+                            ignore(g_results);
+                            ignore(g_saved);
+                            ignore(g_frozen);
+                        }
+                    }
+
+                    int shown = 0;
+                    std::size_t shownCount = 0;
+                    std::vector<PointerPath> paths;
+                    if (address)
+                        paths = PointerScan::run(process, address, own, [&](int level, std::size_t count)
+                                                 {
+                                                     if (level != shown || count != shownCount)
+                                                         setStatus(std::format("Level {} of {}: {} found", level, PointerScan::MaxLevels, count));
+                                                     shown = level;
+                                                     shownCount = count;
+                                                     return !g_stopped; });
+
+                    std::vector<Entry> entries;
+                    for (auto &path : paths)
+                    {
+                        Entry fixed{path.base + path.offset, entry.size, entry.kind, false, std::move(path.library), path.offset, std::move(path.pointers)};
+                        // the game was running all the time
+                        if (addressOf(process, fixed) == address)
+                            entries.push_back(std::move(fixed));
+                    }
+                    {
+                        std::lock_guard lock{g_dataMutex};
+                        g_found = std::move(entries);
+                        g_status = g_found.empty() ? Str::NoPointers : std::format("{} {}", g_found.size(), Str::PointersFound);
+                        writeFound();
+                    }
+                    g_scanning.store(false); })
+        .detach();
+}
+
+void startPointerFilter(Process &process, Entry const &entry)
+{
+    if (g_scanning.exchange(true))
+        return;
+
+    std::thread([&process, entry]
+                {
+                    findFixed(process);
+                    auto const address = addressOf(process, entry);
+                    std::vector<Entry> kept;
+                    if (address)
+                        for (auto &fixed : found(0, PointerScan::MaxPaths))
+                            if (addressOf(process, fixed) == address)
+                            {
+                                fixed.size = entry.size;
+                                fixed.kind = entry.kind;
+                                kept.push_back(std::move(fixed));
+                            }
+                    {
+                        std::lock_guard lock{g_dataMutex};
+                        // it may be another address: then the ones that there were are still good
+                        if (kept.empty())
+                        {
+                            g_status = Str::NoneLeadsThere;
+                        }
+                        else
+                        {
+                            g_status = std::format("{} of {} still lead there.", kept.size(), g_found.size());
+                            g_found = std::move(kept);
+                            writeFound();
+                        }
+                    }
+                    g_scanning.store(false); })
+        .detach();
+}
+
+void stopPointerScan()
+{
+    g_stopped = true;
 }
 
 void clearResults()
@@ -598,14 +726,6 @@ Addr addressOf(Process &process, Entry const &entry)
         address = static_cast<Addr>(next) + pointer;
     }
     return address;
-}
-
-bool parseAddress(char const *text, Addr &out)
-{
-    char *end = nullptr;
-    errno = 0;
-    out = std::strtoull(text, &end, 16);
-    return !errno && end != text && !*end && *text != '-';
 }
 
 int typeOf(Entry const &entry)
