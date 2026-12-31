@@ -40,6 +40,10 @@ namespace Str
     inline constexpr char const *LabelBase           = "Base";
     inline constexpr char const *LabelOffset         = "Offset";
     inline constexpr char const *NoLibraries         = "This app has no libraries";
+    inline constexpr char const *BadPointer          = "[the pointer leads nowhere]";
+    inline constexpr char const *FixedLoaded         = "fixed address(es) of this app.";
+    inline constexpr char const *ErrFixedFile        = "Could not write the file of the fixed ones.";
+    inline constexpr char const *LabelPointer        = "Pointer +";
     inline constexpr char const *NotLoaded           = "[library not loaded]";
 
     // Keypad keys (also compared by name in the click handler)

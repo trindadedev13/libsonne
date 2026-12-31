@@ -19,8 +19,9 @@ namespace Sonne
 
 using Protocol::Action;
 
-Target::Target(std::vector<std::string> command)
-    : _command{std::move(command)}
+Target::Target(std::vector<std::string> command, std::string folder)
+    : _command{std::move(command)},
+      _folder{std::move(folder)}
 {
     signal(SIGPIPE, SIG_IGN); // the helper may end
 }
@@ -253,7 +254,9 @@ void Target::attachNow(RunningApp const &app)
                      app.name.data());
         return result == 0;
     };
-    if (same ? !change() : !Scanner::reset(change, state().attached.name == app.name))
+    auto name = app.name;
+    std::ranges::replace(name, '/', '_');
+    if (same ? !change() : !Scanner::reset(change, _folder.empty() ? "" : _folder + '/' + name + ".fixed"))
     {
         fail(result == 0          ? std::string{"Wait until the scan ends."}
              : result == -ESRCH ? app.name + " is not running anymore. Refresh the list."

@@ -58,10 +58,14 @@ struct Entry
     std::string library{};
     Addr offset = 0;
 
+    // If there is any, address is where there is a pointer: this is added to where it points. With
+    // more than one, there is another pointer there, and so on.
+    std::vector<Addr> pointers{};
+
     // it is the same one, even if it is shown in another way
     bool operator==(Entry const &other) const
     {
-        return size == other.size && library == other.library &&
+        return size == other.size && library == other.library && pointers == other.pointers &&
                (library.empty() ? address == other.address : offset == other.offset);
     }
 };
@@ -91,9 +95,10 @@ void pressKey(char *text, std::size_t textSize, char const *key, int kind);
 void setStatus(std::string text);
 void clearResults();
 // For another process: runs change(), while nothing here uses the old one, and if it returns true
-// forgets every address, except the fixed ones if it is the same app: see findFixed(). False if it
-// did not, or if there is a scan running.
-bool reset(std::function<bool()> const &change, bool isSameApp = false);
+// forgets every address. False if it did not, or if there is a scan running.
+// The fixed ones of a library are read from the file, and written there from then on; with an empty
+// path they are not. findFixed() has to be called after it.
+bool reset(std::function<bool()> const &change, std::string file = {});
 // Looks for the libraries of the saved addresses that have none yet.
 void findFixed(Process &);
 void startInitialScan(Process &, Pattern pattern, std::size_t size, int kind);
@@ -110,7 +115,9 @@ void changeSaved(Process &, Entry const &before, Entry const &after);
 // not change it. It is the value that is there now, or the one of the next writeValue().
 void setFrozen(Process &, Entry const &entry, bool frozen);
 
-// The address, or library+offset.
+// Where it is now, after following its pointers. 0: they lead nowhere, or it is not loaded.
+Addr addressOf(Process &, Entry const &entry);
+// The address, or library+offset, and then what is added to each pointer: a+0x10>0x8.
 std::string nameOf(Entry const &entry);
 // Hexadecimal. False: it is not a number.
 bool parseAddress(char const *text, Addr &out);

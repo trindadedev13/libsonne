@@ -37,8 +37,9 @@ public:
         int messages = 0;    // how many there were
     };
 
-    // The arguments run the helper, as root.
-    explicit Target(std::vector<std::string> command);
+    // The arguments run the helper, as root. The fixed addresses of each app are in a file of the
+    // folder, if there is one.
+    explicit Target(std::vector<std::string> command, std::string folder = {});
 
     State state() const;
 
@@ -66,6 +67,7 @@ private:
     void fail(std::string message);
 
     std::vector<std::string> const _command;
+    std::string const _folder;
 
     std::mutex _pipe; // a question and its answer
     int _pid = -1;    // of su

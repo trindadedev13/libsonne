@@ -44,11 +44,11 @@ add_library(sonne
     src/Main.cpp
     src/Process.cpp
     src/Scanner.cpp
-    src/VulkUI/Compact.cpp
     src/VulkUI/GlCompositor.cpp
     src/VulkUI/Keypad.cpp
     src/VulkUI/Overlay.cpp
     src/VulkUI/ScannerPanel.cpp
+    src/VulkUI/VulkUIExt.cpp
     src/Elf.cpp
     src/Patcher.cpp
 

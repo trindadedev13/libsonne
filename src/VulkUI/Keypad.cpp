@@ -5,7 +5,7 @@
 #include <iterator>
 #include <vulkui/adaptive.h>
 
-#include "Compact.hpp"
+#include "VulkUIExt.hpp"
 #include "Scanner.hpp"
 #include "Strings.hpp"
 
@@ -103,7 +103,7 @@ void Keypad::draw(VulkUI *ui, VulkUIRect all)
     VulkUIRect const box{top.x, top.y, top.w - line - gap, line};
     vulkui_draw_rect(ui, box, vulkui_dp(ui, 10), theme.surface_container_highest);
     vulkui_label(ui, VULKUI_TITLE_MEDIUM, {box.x + pad, box.y, box.w - 2 * pad, box.h}, VULKUI_RIGHT, theme.on_surface, text, false);
-    if (compactButton(ui, IdDone, {box.x + box.w + gap, top.y, line, line}, {.icon = VULKUI_ICON_CHECK, .look = Look::Filled}))
+    if (VulkUIExt::button(ui, IdDone, {box.x + box.w + gap, top.y, line, line}, {.icon = VULKUI_ICON_CHECK, .look = VulkUIExt::Look::Filled}))
         close();
 
     float const y = top.y + line + gap;
@@ -113,7 +113,7 @@ void Keypad::draw(VulkUI *ui, VulkUIRect all)
         for (int col = 0; col < columns; ++col)
         {
             auto const *key = isAddress ? Str::HexKeys[row][col] : Str::KeypadKeys[row][col];
-            CompactButton look{.label = key, .look = col >= 3 || row == 3 ? Look::Tonal : Look::Outlined};
+            VulkUIExt::Button look{.label = key, .look = col >= 3 || row == 3 ? VulkUIExt::Look::Tonal : VulkUIExt::Look::Outlined};
             if (isAddress && (key == Str::KeyDel || key == Str::KeyClear))
             {
                 // the words do not fit
@@ -121,7 +121,7 @@ void Keypad::draw(VulkUI *ui, VulkUIRect all)
                 look.icon = key == Str::KeyDel ? VULKUI_ICON_BACKSPACE : VULKUI_ICON_DELETE;
             }
             VulkUIRect const place{top.x, y + static_cast<float>(row) * (height + gap), top.w, height};
-            if (!compactButton(ui,
+            if (!VulkUIExt::button(ui,
                                IdKeys + static_cast<VulkUIID>(row * 5 + col),
                                vulkui_split(place, col, columns, gap),
                                look))

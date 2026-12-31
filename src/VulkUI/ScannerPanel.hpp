@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <vector>
@@ -80,6 +81,8 @@ private:
 
     char _base[96] = "0"; // used if there is no library
     char _offset[96] = "0";
+    std::array<std::array<char, 96>, 6> _pointers{}; // what is added to each one
+    std::size_t _pointerCount = 0;
     std::optional<Library> _library;
     int _fixedType = Scanner::DefaultType;
     bool _choosingLibrary = false;

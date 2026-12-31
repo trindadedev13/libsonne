@@ -6,12 +6,15 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <sstream>
 #include <thread>
 #include <utility>
 
@@ -31,6 +34,7 @@ auto &g_saved = *new std::vector<Entry>;
 std::size_t g_activeSize = 0;
 int g_activeKind = KindSigned;
 int g_changes = 0;
+auto &g_file = *new std::string; // of the fixed ones
 auto &g_status = *new std::string{Str::Ready};
 std::atomic<bool> g_scanning{false};
 
@@ -74,14 +78,70 @@ void unfreeze(Entry const &entry)
 
 bool readBytes(Process &process, Entry const &entry, Pattern &out)
 {
-    return process.readMemory(entry.address, out.data(), entry.size) ==
-           static_cast<ssize_t>(entry.size);
+    auto const address = addressOf(process, entry);
+    return address && process.readMemory(address, out.data(), entry.size) == static_cast<ssize_t>(entry.size);
 }
 
 bool writeBytes(Process &process, Entry const &entry, Pattern const &bytes)
 {
-    return process.writeMemory(entry.address, bytes.data(), entry.size) ==
-           static_cast<ssize_t>(entry.size);
+    auto const address = addressOf(process, entry);
+    return address && process.writeMemory(address, bytes.data(), entry.size) == static_cast<ssize_t>(entry.size);
+}
+
+// A line for each one: library, type, offset and pointers, with tabs between them.
+void writeFixed()
+{
+    if (g_file.empty())
+        return;
+    auto const fresh = g_file + ".new"; // so that the old one is never half written
+    bool written = false;
+    {
+        std::ofstream file{fresh, std::ios::trunc};
+        for (auto const &entry : g_saved)
+        {
+            if (entry.library.empty())
+                continue;
+            file << entry.library << '\t' << Types[static_cast<std::size_t>(typeOf(entry))].name
+                 << std::format("\t{:X}", entry.offset);
+            for (auto const pointer : entry.pointers)
+                file << std::format("\t{:X}", pointer);
+            file << '\n';
+        }
+        file.close();
+        written = !file.fail();
+    }
+    if (!written || std::rename(fresh.c_str(), g_file.c_str()) != 0)
+        g_status = Str::ErrFixedFile;
+}
+
+void readFixed()
+{
+    std::ifstream file{g_file};
+    for (std::string line; std::getline(file, line);)
+    {
+        std::istringstream words{line};
+        std::string type, number;
+        Entry entry{};
+        if (!std::getline(words, entry.library, '\t') || entry.library.empty() ||
+            !std::getline(words, type, '\t') || !std::getline(words, number, '\t') ||
+            !parseAddress(number.c_str(), entry.offset))
+            continue;
+        auto const *known = std::ranges::find_if(Types, [&](Type const &t)
+                                                 { return t.name == type; });
+        if (known == Types.end())
+            continue;
+        entry.size = known->size;
+        entry.kind = known->kind;
+
+        bool valid = true;
+        for (Addr pointer = 0; valid && std::getline(words, number, '\t');)
+        {
+            valid = parseAddress(number.c_str(), pointer);
+            entry.pointers.push_back(pointer);
+        }
+        if (valid)
+            addSaved(entry);
+    }
 }
 
 void keepFrozen(Process &process)
@@ -382,7 +442,7 @@ void startRefineScan(Process &process, Pattern pattern, std::size_t size)
         .detach();
 }
 
-bool reset(std::function<bool()> const &change, bool isSameApp)
+bool reset(std::function<bool()> const &change, std::string file)
 {
     if (g_scanning.exchange(true))
         return false;
@@ -395,13 +455,13 @@ bool reset(std::function<bool()> const &change, bool isSameApp)
         if (changed)
         {
             g_results.clear();
-            std::erase_if(g_saved, [&](Entry const &entry)
-                          { return !isSameApp || entry.library.empty(); });
-            for (auto &entry : g_saved)
-                entry.address = 0;
+            g_saved.clear();
             g_frozen.clear();
             g_activeSize = 0;
-            g_status = Str::Ready;
+            g_file = std::move(file);
+            if (!g_file.empty())
+                readFixed();
+            g_status = g_saved.empty() ? Str::Ready : std::format("{} {}", g_saved.size(), Str::FixedLoaded);
             ++g_changes;
         }
     }
@@ -449,6 +509,8 @@ void save(Entry const &entry)
 {
     std::lock_guard lock{g_dataMutex};
     addSaved(entry);
+    if (!entry.library.empty())
+        writeFixed();
 }
 
 void saveAllResults()
@@ -464,6 +526,8 @@ void removeSaved(Entry const &entry)
     std::lock_guard lock{g_dataMutex};
     std::erase(g_saved, entry);
     unfreeze(entry);
+    if (!entry.library.empty())
+        writeFixed();
 }
 
 void removeAllSaved()
@@ -471,6 +535,7 @@ void removeAllSaved()
     std::lock_guard lock{g_dataMutex};
     g_saved.clear();
     g_frozen.clear();
+    writeFixed();
 }
 
 void changeSaved(Process &process, Entry const &before, Entry const &after)
@@ -493,6 +558,8 @@ void changeSaved(Process &process, Entry const &before, Entry const &after)
     }
     if (wasFrozen)
         freeze(process, after);
+    if (!after.library.empty())
+        writeFixed();
 }
 
 void setFrozen(Process &process, Entry const &entry, bool frozen)
@@ -507,8 +574,30 @@ void setFrozen(Process &process, Entry const &entry, bool frozen)
 
 std::string nameOf(Entry const &entry)
 {
-    return entry.library.empty() ? std::format("0x{:X}", entry.address)
-                                 : std::format("{}+0x{:X}", entry.library, entry.offset);
+    auto name = entry.library.empty() ? std::format("0x{:X}", entry.address)
+                                      : std::format("{}+0x{:X}", entry.library, entry.offset);
+    for (auto const pointer : entry.pointers)
+        name += std::format(">0x{:X}", pointer);
+    return name;
+}
+
+Addr addressOf(Process &process, Entry const &entry)
+{
+    auto address = entry.address;
+    for (auto const pointer : entry.pointers)
+    {
+        // In a game of 32 bits everything is under 4 GB, and so is what Java has in one of 64: the
+        // references of both have 4 bytes.
+        auto const size = address >> 32 ? sizeof(std::uint64_t) : sizeof(std::uint32_t);
+        std::uint64_t next = 0;
+        if (!address || process.readMemory(address, &next, size) != static_cast<ssize_t>(size))
+            return 0;
+        next &= 0x00FF'FFFF'FFFF'FFFF; // malloc() of Android puts a tag in the first byte
+        if (!next)
+            return 0;
+        address = static_cast<Addr>(next) + pointer;
+    }
+    return address;
 }
 
 bool parseAddress(char const *text, Addr &out)
@@ -569,7 +658,9 @@ bool describe(Process &process, Entry const &entry, std::string &out)
     Pattern bytes{};
     if (!readBytes(process, entry, bytes))
     {
-        out = entry.library.empty() || entry.address ? Str::Unreadable : Str::NotLoaded;
+        out = !entry.library.empty() && !entry.address ? Str::NotLoaded
+              : entry.pointers.empty()                 ? Str::Unreadable
+                                                       : Str::BadPointer;
         return false;
     }
     out = std::format("{}: {}",
@@ -595,9 +686,10 @@ bool writeValue(Process &process, Entry const &entry, char const *text)
         return false;
     }
     // what is frozen there, maybe as another type, keeps the new value from now on
+    auto const address = addressOf(process, entry);
     for (auto &f : g_frozen)
-        if (f.entry.address < entry.address + entry.size &&
-            entry.address < f.entry.address + f.entry.size)
+        if (auto const other = addressOf(process, f.entry);
+            other < address + entry.size && address < other + f.entry.size)
             readBytes(process, f.entry, f.bytes);
     g_status = std::format("{} is now {}.", nameOf(entry), text);
     return true;

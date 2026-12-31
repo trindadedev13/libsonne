@@ -628,6 +628,11 @@ private:
 
     static void runPanel(Process &process, ILogger &logger, Window &window)
     {
+        // in the folder of the game: this is running as it
+        auto const name = process.getName();
+        Scanner::reset([]
+                       { return true; },
+                       "/data/data/" + name.substr(0, name.find(':')) + "/sonne.fixed");
         ScannerPanel panel{process, keypad()};
         Ui{window,
            logger,

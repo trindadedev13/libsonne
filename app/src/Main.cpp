@@ -1,3 +1,4 @@
+#include <android/native_activity.h>
 #include <atomic>
 #include <dlfcn.h>
 #include <string>
@@ -9,7 +10,7 @@
 #include "Process.hpp"
 #include "Screen.hpp"
 #include "Target.hpp"
-#include "VulkUI/Compact.hpp"
+#include "VulkUI/VulkUIExt.hpp"
 #include "VulkUI/Keypad.hpp"
 #include "VulkUI/ScannerPanel.hpp"
 
@@ -48,10 +49,12 @@ std::string helperPath()
 }
 
 // Never destroyed: the windows and the threads of the scanner share them.
-Target &target()
+// The activity is only for the first time, that is in vulkui_main().
+Target &target(ANativeActivity const *activity = nullptr)
 {
     // the path is from Android, and has no quotes
-    static auto &one = *new Target{{"su", "-c", "exec '" + helperPath() + "'"}};
+    static auto &one = *new Target{{"su", "-c", "exec '" + helperPath() + "'"},
+                                   activity && activity->internalDataPath ? activity->internalDataPath : ""};
     return one;
 }
 
@@ -156,7 +159,7 @@ int runFloating(VulkUIApp *app, void *)
         else if (!open)
         {
             vulkui_window_handle(app, all);
-            open = compactButton(ui, IdBubble, vulkui_inset(all, vulkui_dp(ui, 2)), {.icon = VULKUI_ICON_SEARCH, .look = Look::Filled});
+            open = VulkUIExt::button(ui, IdBubble, vulkui_inset(all, vulkui_dp(ui, 2)), {.icon = VULKUI_ICON_SEARCH, .look = VulkUIExt::Look::Filled});
         }
         else
         {
@@ -177,12 +180,12 @@ int runFloating(VulkUIApp *app, void *)
                 vulkui_animate_after(ui, AlivePeriod);
             }
             panel.draw(ui, state.alive ? state.attached.name.c_str() : "This process has ended");
-            if (compactButton(ui, IdClose, {side, y, icon, icon}, {.icon = VULKUI_ICON_CLOSE}))
+            if (VulkUIExt::button(ui, IdClose, {side, y, icon, icon}, {.icon = VULKUI_ICON_CLOSE}))
             {
                 panel.stopTyping();
                 vulkui_quit(app);
             }
-            if (compactButton(ui, IdShrink, {all.w - side - icon, y, icon, icon}, {.icon = VULKUI_ICON_REMOVE}))
+            if (VulkUIExt::button(ui, IdShrink, {all.w - side - icon, y, icon, icon}, {.icon = VULKUI_ICON_REMOVE}))
             {
                 open = false;
                 panel.stopTyping();
@@ -235,7 +238,7 @@ extern "C" int vulkui_main(VulkUIApp *app)
     if (!ui)
         return 1;
 
-    Screen screen{target()};
+    Screen screen{target(static_cast<ANativeActivity *>(vulkui_native_handle(app)))};
     if (!target().state().listed)
         target().refresh();
 
