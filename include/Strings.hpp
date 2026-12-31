@@ -7,12 +7,12 @@ namespace Str
 {
     inline constexpr char const *Ready               = "Ready";
     inline constexpr char const *ScanningRegions     = "Scanning writable memory regions…";
-    inline constexpr char const *InitialScanDone     = "Initial scan complete.";
+    inline constexpr char const *InitialScanDone     = "address(es) found.";
     inline constexpr char const *NoCandidates        = "No candidates to filter.";
     inline constexpr char const *UseSameSize         = "Use a type of the same size as the initial scan.";
     inline constexpr char const *CheckingCandidates  = "Checking which candidates have the new value…";
-    inline constexpr char const *FilterDonePrefix    = "Filter complete: ";
-    inline constexpr char const *FilterDoneSuffix    = " address(es) match the new value.";
+    inline constexpr char const *FilterDonePrefix    = "Filter: ";
+    inline constexpr char const *FilterDoneSuffix    = " address(es) left.";
     inline constexpr char const *SavedCountPrefix    = "Addresses saved this session: ";
     inline constexpr char const *StartingNewScan     = "Starting new scan…";
     inline constexpr char const *ErrEnterValue       = "Enter a value.";
@@ -23,13 +23,14 @@ namespace Str
     inline constexpr char const *ErrSignedRange      = "The signed value does not fit in the chosen type.";
     inline constexpr char const *ErrBadUnsigned      = "Invalid unsigned integer.";
     inline constexpr char const *ErrUnsignedRange    = "The unsigned value does not fit in the chosen type.";
-    inline constexpr char const *WindowTitle         = "Sonne - Memory Scanner";
+    inline constexpr char const *WindowTitle         = "Sonne";
     inline constexpr char const *Subtitle            = "Scans and edits the memory of this process";
     inline constexpr char const *LabelValue          = "Value";
     inline constexpr char const *BtnNewScan          = "New scan";
     inline constexpr char const *BtnFilter           = "Filter: keep addresses equal to the new value";
-    inline constexpr char const *BtnFilterShort      = "Keep equal to the new value";
+    inline constexpr char const *BtnFilterShort      = "Filter";
     inline constexpr char const *BtnSaveAll          = "Save all results";
+    inline constexpr char const *BtnSaveAllShort     = "Save all";
     inline constexpr char const *BtnSave             = "Save";
     inline constexpr char const *LabelType           = "Value type";
     inline constexpr char const *LabelFrozen         = "Frozen";

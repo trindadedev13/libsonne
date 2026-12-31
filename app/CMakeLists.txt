@@ -25,6 +25,8 @@ add_library(sonneapp
     src/Target.cpp
     ../src/Process.cpp
     ../src/Scanner.cpp
+    ../src/VulkUI/Compact.cpp
+    ../src/VulkUI/Keypad.cpp
     ../src/VulkUI/ScannerPanel.cpp)
 target_include_directories(sonneapp PRIVATE ../include ../src ${CMAKE_BINARY_DIR})
 target_link_libraries(sonneapp PRIVATE vulkui::app vulkui::md3 ${log-lib})

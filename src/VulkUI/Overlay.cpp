@@ -5,19 +5,22 @@
 //   input:       InputConsumer hook -> queue of touches -> UI thread
 //
 // The UI has a thread of its own so that the game never waits for Vulkan. The surface is only as
-// large as the panel, and moving it does not need a new frame.
+// large as the panel, and moving it does not need a new frame. The keypad is another window, with
+// the same: a thread, a surface and a place.
 //
 // No thread_local here: MergeLibs can not merge a library with TLS.
 
 #include "Overlay.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -39,6 +42,7 @@
 #include <vulkui/vulkan.h>
 
 #include "GlCompositor.hpp"
+#include "Keypad.hpp"
 #include "ScannerPanel.hpp"
 
 namespace Sonne::Overlay
@@ -119,25 +123,39 @@ std::unique_ptr<Frame> acquireFrame(Reader const &reader, Size size)
 
 // ---- what the threads share ----
 
+struct Window
+{
+    Size sizeDp;    // wanted, if it fits
+    float headerDp; // dragging from here moves it
+    bool visible;
+
+    std::condition_variable changed{}; // for its UI thread
+    bool started = false;
+    bool redraw = false; // something else changed
+
+    Size size{}; // wanted, in pixels
+    std::unique_ptr<Frame> pending{};
+    std::vector<VulkUITouch> touches{}; // relative to the window
+
+    // on the screen; without a size it is not there yet
+    Size shown{};
+    float x = 0;
+    float y = 0;
+};
+
 struct Shared
 {
     std::mutex mutex;
-    std::condition_variable changed; // for the UI thread
-    bool started = false;
-
     Size screen;
-    Size panel; // wanted
-    std::unique_ptr<Frame> pending;
-    std::vector<VulkUITouch> touches; // relative to the panel
 
-    // the panel on the screen; without a size it is not there yet
-    Size shown;
-    float x = 0;
-    float y = 0;
+    // from the back to the front
+    Window panel{{static_cast<int>(ScannerPanel::WidthDp), static_cast<int>(ScannerPanel::HeightDp)}, ScannerPanel::HeaderDp, true};
+    Window keypad{{static_cast<int>(Keypad::WidthDp), static_cast<int>(Keypad::HeightDp)}, Keypad::HeaderDp, false};
+    std::array<Window *, 2> windows{&panel, &keypad};
 
-    // The gesture started on the panel: until its end the game gets nothing of it, not even from
+    // The gesture started on this one: until its end the game gets nothing of it, not even from
     // the other fingers.
-    bool claimed = false;
+    Window *claimed = nullptr;
     // the finger that started it, or -1 if it was already lifted
     int finger = -1;
     bool dragging = false;
@@ -166,10 +184,53 @@ float density()
 }
 
 // shared().mutex has to be locked
-void keepOnScreen(Shared &s)
+void keepOnScreen(Shared const &s, Window &w)
 {
-    s.x = std::clamp(s.x, 0.0f, std::max(0.0f, static_cast<float>(s.screen.width - s.panel.width)));
-    s.y = std::clamp(s.y, 0.0f, std::max(0.0f, static_cast<float>(s.screen.height - s.panel.height)));
+    w.x = std::clamp(w.x, 0.0f, std::max(0.0f, static_cast<float>(s.screen.width - w.size.width)));
+    w.y = std::clamp(w.y, 0.0f, std::max(0.0f, static_cast<float>(s.screen.height - w.size.height)));
+}
+
+Keypad &keypad()
+{
+    static auto *instance = new Keypad;
+    return *instance;
+}
+
+// After something was typed, or the keypad was opened or closed. In any UI thread.
+void updateKeypad()
+{
+    bool const open = keypad().isOpen();
+    auto &s = shared();
+    std::lock_guard lock{s.mutex};
+    auto &panel = s.panel;
+    auto &keys = s.keypad;
+    if (open && !keys.visible)
+    {
+        // next to the panel, or under it: where it fits
+        float const gap = 8 * density();
+        float const right = panel.x + panel.size.width + gap;
+        float const left = panel.x - keys.size.width - gap;
+        if (right + keys.size.width <= s.screen.width || left >= 0)
+        {
+            keys.x = right + keys.size.width <= s.screen.width ? right : left;
+            keys.y = panel.y;
+        }
+        else
+        {
+            float const under = panel.y + panel.size.height + gap;
+            keys.x = panel.x;
+            keys.y = under + keys.size.height <= s.screen.height ? under : panel.y - keys.size.height - gap;
+        }
+        keepOnScreen(s, keys);
+    }
+    keys.visible = open;
+    if (!open)
+        keys.shown = {};
+    for (auto *window : s.windows)
+    {
+        window->redraw = true;
+        window->changed.notify_one();
+    }
 }
 
 // ---- UI thread ----
@@ -216,9 +277,11 @@ struct DestroyUi
 class Ui
 {
 public:
-    Ui(Process &process, ILogger &logger)
-        : _logger{logger},
-          _panel{process}
+    // draw: what is in the window, in all of it
+    Ui(Window &window, ILogger &logger, std::function<void(VulkUI *)> draw)
+        : _window{window},
+          _logger{logger},
+          _draw{std::move(draw)}
     {
     }
 
@@ -252,33 +315,39 @@ public:
             describe(nullptr);
             if (!present())
                 fail();
+            if (int const revision = keypad().revision(); revision != _revision)
+            {
+                _revision = revision;
+                updateKeypad();
+            }
         }
 
         _logger.e("VulkUI: giving up, there will be no overlay");
         detach();
-        auto &s = shared();
-        std::lock_guard lock{s.mutex};
-        s.pending.reset();
-        s.shown = {}; // the game gets all the touches
+        std::lock_guard lock{shared().mutex};
+        _window.pending.reset();
+        _window.shown = {}; // the game gets all the touches
+        _window.visible = false;
     }
 
 private:
     // Until there is something new to draw and the last frame was taken: the game sets the pace.
     std::pair<Size, std::vector<VulkUITouch>> waitForWork()
     {
-        auto &s = shared();
-        std::unique_lock lock{s.mutex};
+        auto &w = _window;
+        std::unique_lock lock{shared().mutex};
         auto const news = [&]
         {
-            return !s.touches.empty() || s.panel != _size;
+            return !w.touches.empty() || w.size != _size || w.redraw;
         };
         if (_wait < 0)
-            s.changed.wait(lock, news);
+            w.changed.wait(lock, news);
         else
-            s.changed.wait_for(lock, std::chrono::duration<float>{_wait}, news);
-        s.changed.wait(lock, [&]
-                       { return !s.pending; });
-        return {s.panel, std::exchange(s.touches, {})};
+            w.changed.wait_for(lock, std::chrono::duration<float>{_wait}, news);
+        w.changed.wait(lock, [&]
+                       { return !w.pending; });
+        w.redraw = false;
+        return {w.size, std::exchange(w.touches, {})};
     }
 
     void detach()
@@ -328,7 +397,7 @@ private:
                          .count();
         frame.touch = touch;
         vulkui_begin(_ui.get(), &frame);
-        _panel.draw(_ui.get());
+        _draw(_ui.get());
         vulkui_end(_ui.get());
         _wait = vulkui_wait(_ui.get());
     }
@@ -354,9 +423,8 @@ private:
             return false;
         }
         _failures = 0;
-        auto &s = shared();
-        std::lock_guard lock{s.mutex};
-        s.pending = std::move(frame);
+        std::lock_guard lock{shared().mutex};
+        _window.pending = std::move(frame);
         return true;
     }
 
@@ -368,8 +436,10 @@ private:
         std::this_thread::sleep_for(std::chrono::milliseconds{200});
     }
 
+    Window &_window;
     ILogger &_logger;
-    ScannerPanel _panel;
+    std::function<void(VulkUI *)> _draw;
+    int _revision = 0; // of the keypad
     std::unique_ptr<VulkUI, DestroyUi> _ui;
     Reader _reader;
     Size _size;
@@ -452,67 +522,120 @@ public:
 
         if (!_egl.valid())
             return fail(logger, "this EGL can not read an AHardwareBuffer");
-        if (!_compositor.begin(context, version >= 3))
-            return fail(logger, "could not build the shaders");
 
-        auto fresh = update(process, logger, screen);
-        if (fresh && !show(display, std::move(fresh)))
-            return fail(logger, "eglCreateImageKHR failed");
-        if (!_frame)
-            return;
-
-        int x = 0;
-        int y = 0;
+        resize(screen);
+        for (std::size_t i = 0; i < _layers.size(); ++i)
         {
-            auto &s = shared();
-            std::lock_guard sharedLock{s.mutex};
-            s.shown = _frame->size;
-            x = static_cast<int>(std::lround(s.x));
-            y = static_cast<int>(std::lround(s.y));
+            auto &layer = _layers[i];
+            auto &window = *shared().windows[i];
+            bool visible = false;
+            auto fresh = update(process, logger, window, visible);
+            if (!visible)
+                continue;
+            if (!layer.compositor.begin(context, version >= 3))
+                return fail(logger, "could not build the shaders");
+            if (fresh && !show(display, layer, std::move(fresh)))
+                return fail(logger, "eglCreateImageKHR failed");
+            if (!layer.frame)
+                continue;
+
+            int x = 0;
+            int y = 0;
+            auto const size = layer.frame->size;
+            {
+                std::lock_guard sharedLock{shared().mutex};
+                if (window.visible)
+                    window.shown = size;
+                x = static_cast<int>(std::lround(window.x));
+                y = static_cast<int>(std::lround(window.y));
+            }
+            layer.compositor.draw(screen.width, screen.height, x, y, size.width, size.height);
         }
-        _compositor.draw(screen.width, screen.height, x, y, _frame->size.width, _frame->size.height);
     }
 
 private:
-    // Tells the UI thread the size of the screen and takes its last frame.
-    std::unique_ptr<Frame> update(Process &process, ILogger &logger, Size screen)
+    // What is on the screen of a window.
+    struct Layer
+    {
+        GlCompositor compositor;
+        EGLImageKHR image = EGL_NO_IMAGE_KHR;
+        std::unique_ptr<Frame> frame;
+    };
+
+    // Tells the UI threads the size of the screen.
+    void resize(Size screen)
+    {
+        auto &s = shared();
+        std::lock_guard lock{s.mutex};
+        if (screen == s.screen)
+            return;
+        bool const first = s.screen == Size{};
+        s.screen = screen;
+        if (first)
+        {
+            s.panel.x = screen.width * 0.04f;
+            s.panel.y = screen.height * 0.04f;
+        }
+        for (auto *window : s.windows)
+        {
+            auto const fit = [](int dp, int most)
+            {
+                return std::max(1, static_cast<int>(std::min(dp * density(), most * 0.92f)));
+            };
+            window->size = {fit(window->sizeDp.width, screen.width), fit(window->sizeDp.height, screen.height)};
+            keepOnScreen(s, *window);
+            window->changed.notify_one();
+        }
+    }
+
+    // Starts the thread of a window the first time that it is seen, and takes its last frame.
+    std::unique_ptr<Frame> update(Process &process, ILogger &logger, Window &window, bool &visible)
     {
         auto &s = shared();
         std::unique_ptr<Frame> frame;
         {
             std::lock_guard lock{s.mutex};
-            if (screen != s.screen)
+            visible = window.visible;
+            if (!visible)
+                return nullptr;
+            frame = std::move(window.pending);
+            if (!window.started)
             {
-                bool const first = s.screen == Size{};
-                s.screen = screen;
-                s.panel = {static_cast<int>(std::min(ScannerPanel::WidthDp * density(), screen.width * 0.92f)),
-                           static_cast<int>(std::min(ScannerPanel::HeightDp * density(), screen.height * 0.92f))};
-                s.panel.width = std::max(s.panel.width, 1);
-                s.panel.height = std::max(s.panel.height, 1);
-                if (first)
-                {
-                    s.x = screen.width * 0.04f;
-                    s.y = screen.height * 0.04f;
-                }
-                keepOnScreen(s);
-            }
-            frame = std::move(s.pending);
-            if (!s.started)
-            {
-                s.started = true;
-                std::thread{[&process, &logger]
+                window.started = true;
+                std::thread{[&process, &logger, &window, isKeypad = &window == &s.keypad]
                             {
-                                pthread_setname_np(pthread_self(), "sonne-ui");
-                                Ui{process, logger}.run();
+                                pthread_setname_np(pthread_self(), isKeypad ? "sonne-keypad" : "sonne-ui");
+                                if (isKeypad)
+                                    Ui{window, logger, drawKeypad}.run();
+                                else
+                                    runPanel(process, logger, window);
                             }}
                     .detach();
             }
         }
-        s.changed.notify_one();
+        window.changed.notify_one();
         return frame;
     }
 
-    bool show(EGLDisplay display, std::unique_ptr<Frame> frame)
+    static void drawKeypad(VulkUI *ui)
+    {
+        auto const *frame = vulkui_current_frame(ui);
+        keypad().draw(ui, {0, 0, frame->width, frame->height});
+    }
+
+    static void runPanel(Process &process, ILogger &logger, Window &window)
+    {
+        ScannerPanel panel{process, keypad()};
+        Ui{window,
+           logger,
+           [&](VulkUI *ui)
+           {
+               panel.draw(ui);
+           }}
+            .run();
+    }
+
+    bool show(EGLDisplay display, Layer &layer, std::unique_ptr<Frame> frame)
     {
         AHardwareBuffer *buffer = nullptr;
         EGLint const attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
@@ -527,13 +650,13 @@ private:
             return false;
 
         // Vulkan draws on the old one again once the GPU finishes the last frame that shows it
-        if (_frame)
-            _frame->releaseFence = _egl.fence(display);
-        _compositor.setImage(image);
-        if (_image != EGL_NO_IMAGE_KHR)
-            _egl.destroyImage(display, _image);
-        _image = image;
-        _frame = std::move(frame);
+        if (layer.frame)
+            layer.frame->releaseFence = _egl.fence(display);
+        layer.compositor.setImage(image);
+        if (layer.image != EGL_NO_IMAGE_KHR)
+            _egl.destroyImage(display, layer.image);
+        layer.image = image;
+        layer.frame = std::move(frame);
         return true;
     }
 
@@ -543,32 +666,32 @@ private:
         _failed = true;
         auto &s = shared();
         std::lock_guard lock{s.mutex};
-        s.shown = {};
+        for (auto *window : s.windows)
+            window->shown = {};
     }
 
     std::mutex _mutex; // more than one thread may have a surface
     EglFunctions _egl;
-    GlCompositor _compositor;
-    EGLImageKHR _image = EGL_NO_IMAGE_KHR;
-    std::unique_ptr<Frame> _frame;
+    std::array<Layer, 2> _layers; // as Shared::windows
     bool _failed = false;
 };
 
 // ---- input ----
 
-void push(Shared &s, VulkUITouch const &touch)
+void push(Window &w, VulkUITouch const &touch)
 {
     // of a drag, only where the finger is now matters
-    if (!s.touches.empty() && touch.down && !touch.pressed)
+    if (!w.touches.empty() && touch.down && !touch.pressed)
     {
-        auto &last = s.touches.back();
+        auto &last = w.touches.back();
         if (last.down && !last.pressed)
         {
             last = touch;
             return;
         }
     }
-    s.touches.push_back(touch);
+    w.touches.push_back(touch);
+    w.changed.notify_one();
 }
 
 std::optional<std::size_t> findPointer(AInputEvent const *event, int id)
@@ -607,30 +730,37 @@ bool processInputEvent(AInputEvent *event)
     if (action == AMOTION_EVENT_ACTION_DOWN)
     {
         s.finger = -1;
-        s.claimed = false;
-        touch.x = AMotionEvent_getX(event, 0) - s.x;
-        touch.y = AMotionEvent_getY(event, 0) - s.y;
-        if (touch.x < 0 || touch.y < 0 || touch.x >= s.shown.width || touch.y >= s.shown.height)
+        s.claimed = nullptr;
+        for (auto *window : s.windows)
+        {
+            float const x = AMotionEvent_getX(event, 0) - window->x;
+            float const y = AMotionEvent_getY(event, 0) - window->y;
+            if (x < 0 || y < 0 || x >= window->shown.width || y >= window->shown.height)
+                continue;
+            // the last one is over the others
+            s.claimed = window;
+            touch.x = x;
+            touch.y = y;
+        }
+        if (!s.claimed)
             return false;
 
-        s.claimed = true;
         s.finger = AMotionEvent_getPointerId(event, 0);
-        s.dragging = touch.y < ScannerPanel::HeaderDp * density();
+        s.dragging = touch.y < s.claimed->headerDp * density();
         s.grabX = touch.x;
         s.grabY = touch.y;
         if (s.dragging)
             return true;
         touch.down = touch.pressed = true;
-        push(s, touch);
-        s.changed.notify_one();
+        push(*s.claimed, touch);
         return true;
     }
 
-    bool const claimed = s.claimed;
+    auto *const window = s.claimed;
     if (action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_CANCEL)
-        s.claimed = false;
-    if (!claimed || s.finger < 0)
-        return claimed;
+        s.claimed = nullptr;
+    if (!window || s.finger < 0)
+        return window != nullptr;
 
     auto const pointer = findPointer(event, s.finger);
     if (action == AMOTION_EVENT_ACTION_MOVE && pointer)
@@ -639,13 +769,13 @@ bool processInputEvent(AInputEvent *event)
         float const y = AMotionEvent_getY(event, *pointer);
         if (s.dragging)
         {
-            s.x = x - s.grabX;
-            s.y = y - s.grabY;
-            keepOnScreen(s);
+            window->x = x - s.grabX;
+            window->y = y - s.grabY;
+            keepOnScreen(s, *window);
             return true;
         }
-        touch.x = x - s.x;
-        touch.y = y - s.y;
+        touch.x = x - window->x;
+        touch.y = y - window->y;
         touch.down = true;
     }
     else if (action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_POINTER_UP)
@@ -656,8 +786,8 @@ bool processInputEvent(AInputEvent *event)
         if (pointer != index) // another finger
             return true;
         s.finger = -1;
-        touch.x = AMotionEvent_getX(event, index) - s.x;
-        touch.y = AMotionEvent_getY(event, index) - s.y;
+        touch.x = AMotionEvent_getX(event, index) - window->x;
+        touch.y = AMotionEvent_getY(event, index) - window->y;
         touch.released = true;
     }
     else if (action == AMOTION_EVENT_ACTION_CANCEL)
@@ -671,10 +801,7 @@ bool processInputEvent(AInputEvent *event)
     }
 
     if (!s.dragging)
-    {
-        push(s, touch);
-        s.changed.notify_one();
-    }
+        push(*window, touch);
     return true;
 }
 

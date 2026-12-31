@@ -3,6 +3,7 @@
 #include <optional>
 #include <vulkui/vulkui.h>
 
+#include "Keypad.hpp"
 #include "Process.hpp"
 #include "Scanner.hpp"
 
@@ -16,22 +17,36 @@ namespace Sonne
 class ScannerPanel
 {
 public:
-    static constexpr float WidthDp = 360.0f;
-    static constexpr float HeightDp = 600.0f;
-    static constexpr float HeaderDp = 48.0f; // dragging from here moves the panel
+    static constexpr float WidthDp = 292.0f;
+    static constexpr float HeightDp = 276.0f;
+    static constexpr float HeaderDp = 28.0f; // dragging from here moves the panel
 
-    explicit ScannerPanel(Process &process);
+    // The keypad is opened here, but has to be shown by who has the windows.
+    ScannerPanel(Process &process, Keypad &keypad);
+    ~ScannerPanel();
+
+    ScannerPanel(ScannerPanel const &) = delete;
+    ScannerPanel &operator=(ScannerPanel const &) = delete;
 
     // Between vulkui_begin() and vulkui_end(). A panel with a title, in all of the surface.
     void draw(VulkUI *);
     // The same without the panel nor the title, for a program that has its own.
     void drawContent(VulkUI *, VulkUIRect all);
 
+    // The keypad is open for a text of this panel.
+    bool isTyping() const;
+    void stopTyping();
+
 private:
+    void drawRail(VulkUI *, VulkUIRect area, Scanner::State const &);
+    // A text with a number: a tap on it opens the keypad.
+    void drawValue(VulkUI *, VulkUIID id, VulkUIRect place, char *text, std::size_t size, int kind, bool enabled);
+
     // One address of a list: its value, a button to edit it and another one. The saved ones also
     // have a box to freeze them. Returns true if the other button was clicked.
     bool drawEntry(VulkUI *, VulkUIID id, VulkUIRect row, Scanner::Entry const &, bool isSaved);
     void edit(Scanner::Entry const &, bool isSaved);
+    void stopEditing();
 
     void drawScan(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawResults(VulkUI *, VulkUIRect area, Scanner::State const &);
@@ -40,9 +55,10 @@ private:
     void drawStatus(VulkUI *, VulkUIRect area, Scanner::State const &);
 
     Process &_process;
+    Keypad &_keypad;
     char _text[96] = "0";
     int _type = Scanner::DefaultType; // index of Scanner::Types
-    int _tab = 0;
+    int _page = 0;
     int _changes = 0; // of Scanner::State
 
     std::optional<Scanner::Entry> _editing; // instead of the lists

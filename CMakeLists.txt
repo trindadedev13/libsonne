@@ -29,7 +29,9 @@ if(SONNE_UI STREQUAL "vulkui")
 
     find_library(mediandk-lib mediandk REQUIRED)
     set(ui-sources
+        src/VulkUI/Compact.cpp
         src/VulkUI/GlCompositor.cpp
+        src/VulkUI/Keypad.cpp
         src/VulkUI/Overlay.cpp
         src/VulkUI/ScannerPanel.cpp)
     set(ui-libs vulkui::md3 ${mediandk-lib})

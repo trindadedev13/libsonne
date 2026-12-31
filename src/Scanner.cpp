@@ -335,7 +335,7 @@ void startInitialScan(Process &process, Pattern pattern, std::size_t size, int k
                         g_results = std::move(found);
                         g_activeSize = size;
                         g_activeKind = kind;
-                        g_status = Str::InitialScanDone;
+                        g_status = std::format("{} {}", g_results.size(), Str::InitialScanDone);
                     }
                     g_scanning.store(false); })
         .detach();
