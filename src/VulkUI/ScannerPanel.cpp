@@ -34,8 +34,19 @@ enum Id : VulkUIID
     IdEditBar,
     IdWrite,
     IdCancel,
+    IdBase,
+    IdOffset,
+    IdLibrary,
+    IdFixedPage,
+    IdFixedBar,
+    IdAdd,
+    IdLibraryList,
+    IdLibraryBar,
+    IdLibraryCancel,
     IdType = 100,     // one for each
     IdEditType = 200, // the same
+    IdFixedType = 300,
+    IdLibraries = 0x8000, // one for each
     IdResults = 0x10000, // three for each row on the screen, by its index
     IdSaved = 0x40000000
 };
@@ -45,6 +56,7 @@ constexpr float RowDp = 38.0f;
 constexpr float RailDp = 52.0f;
 constexpr float ButtonDp = 30.0f;
 constexpr float ValueRefresh = 0.25f; // seconds: the values may change by themselves
+constexpr double LibraryRefresh = 1.0; // the game may still be loading them
 constexpr float ScanRefresh = 0.1f;   // the scan ends in another thread
 
 // Changes selected, an index of Scanner::Types.
@@ -139,13 +151,15 @@ ScannerPanel::~ScannerPanel()
 
 bool ScannerPanel::isTyping() const
 {
-    return _keypad.isOpen(_text) || _keypad.isOpen(_newText);
+    return _keypad.isOpen(_text) || _keypad.isOpen(_newText) || _keypad.isOpen(_base) || _keypad.isOpen(_offset);
 }
 
 void ScannerPanel::stopTyping()
 {
     _keypad.close(_text);
     _keypad.close(_newText);
+    _keypad.close(_base);
+    _keypad.close(_offset);
 }
 
 void ScannerPanel::stopEditing()
@@ -180,6 +194,16 @@ void ScannerPanel::drawContent(VulkUI *ui, VulkUIRect all)
     {
         _changes = state.changes; // it was of another process
         stopEditing();
+        _choosingLibrary = false;
+        if (_library)
+        {
+            // the same app may have it again, in another place
+            auto const name = _library->name();
+            _library.reset();
+            for (auto const &library : _process.libraries())
+                if (!_library && library.name() == name)
+                    _library = library;
+        }
     }
 
     float const rail = vulkui_dp(ui, RailDp);
@@ -192,8 +216,12 @@ void ScannerPanel::drawContent(VulkUI *ui, VulkUIRect all)
         drawScan(ui, area, state);
     else if (_page == 1)
         drawResults(ui, area, state);
-    else
+    else if (_page == 2)
         drawSaved(ui, area, state);
+    else if (_choosingLibrary)
+        drawLibraries(ui, area);
+    else
+        drawFixed(ui, area);
 
     drawRail(ui, {all.x, all.y, rail, area.h}, state);
     vulkui_draw_rect(ui, {all.x + rail, all.y, line, area.h}, 0, vulkui_theme(ui)->outline_variant);
@@ -215,19 +243,23 @@ void ScannerPanel::drawRail(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     };
     Page const pages[] = {{Str::TabScan, VULKUI_ICON_SEARCH, 0},
                           {Str::TabResults, VULKUI_ICON_FORMAT_LIST_BULLETED, state.resultCount},
-                          {Str::TabSaved, VULKUI_ICON_BOOKMARK, state.savedCount}};
+                          {Str::TabSaved, VULKUI_ICON_BOOKMARK, state.savedCount},
+                          {Str::TabFixed, VULKUI_ICON_LINK, 0}};
 
     auto const &theme = *vulkui_theme(ui);
     float const height = vulkui_dp(ui, 48);
     float y = area.y + vulkui_dp(ui, 4);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 4; ++i)
     {
         auto const &page = pages[i];
         VulkUIRect const place{area.x, y, area.w, height};
         auto const id = IdRail + static_cast<VulkUIID>(i);
         if (vulkui_clicked(ui, id, place))
         {
+            if (_page != i)
+                stopTyping();
             _page = i;
+            _choosingLibrary = false;
             stopEditing();
             vulkui_animate(ui);
         }
@@ -257,18 +289,21 @@ void ScannerPanel::drawRail(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     }
 }
 
-void ScannerPanel::drawValue(VulkUI *ui,
+bool ScannerPanel::drawValue(VulkUI *ui,
                              VulkUIID id,
                              VulkUIRect place,
                              char *text,
                              std::size_t size,
                              int kind,
-                             bool enabled)
+                             bool enabled,
+                             char const *label,
+                             char const *shown)
 {
     auto const &theme = *vulkui_theme(ui);
     _keypad.sync(text, text, size, kind);
     bool const open = _keypad.isOpen(text);
-    if (vulkui_clicked(ui, id, place) && enabled)
+    bool const clicked = vulkui_clicked(ui, id, place) && enabled;
+    if (clicked)
     {
         if (open)
             _keypad.close(text);
@@ -287,13 +322,22 @@ void ScannerPanel::drawValue(VulkUI *ui,
                 VULKUI_ICON_KEYBOARD,
                 {place.x + pad, place.y + (place.h - icon) / 2, icon, icon},
                 open ? theme.primary : theme.on_surface_variant);
+    float x = place.x + 2 * pad + icon;
+    if (label)
+    {
+        float const width = vulkui_dp(ui, 40);
+        vulkui_label(ui, VULKUI_LABEL_MEDIUM, {x, place.y, width, place.h}, VULKUI_LEFT, theme.on_surface_variant, label, false);
+        x += width;
+    }
+    auto const number = kind == Scanner::KindAddress ? std::string{"0x"} + text : std::string{text};
     vulkui_label(ui,
-                 VULKUI_TITLE_MEDIUM,
-                 {place.x + 2 * pad + icon, place.y, place.w - 3 * pad - icon, place.h},
+                 label ? VULKUI_BODY_MEDIUM : VULKUI_TITLE_MEDIUM,
+                 {x, place.y, place.x + place.w - pad - x, place.h},
                  VULKUI_RIGHT,
                  theme.on_surface,
-                 text,
+                 shown ? shown : number.c_str(),
                  false);
+    return clicked;
 }
 
 void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &state)
@@ -386,8 +430,113 @@ void ScannerPanel::drawResults(VulkUI *ui, VulkUIRect area, Scanner::State const
          });
 }
 
+void ScannerPanel::drawFixed(VulkUI *ui, VulkUIRect area)
+{
+    auto const &theme = *vulkui_theme(ui);
+    float const gap = vulkui_dp(ui, 6);
+    float const button = vulkui_dp(ui, ButtonDp);
+
+    VulkUIRect const add{area.x, area.y + area.h - button - gap, area.w, button};
+    area.h = std::max(0.0f, area.h - button - 2 * gap);
+    auto page = vulkui_scroll_begin(ui, IdFixedPage, area, gap);
+    page.y += gap;
+
+    auto base = vulkui_next(&page, button);
+    base.w -= button + gap;
+    auto const library = _library ? _library->name() : std::string{};
+    if (drawValue(ui, IdBase, base, _base, sizeof _base, Scanner::KindAddress, true, Str::LabelBase, _library ? library.c_str() : nullptr))
+        _library.reset(); // it is typed now
+    if (compactButton(ui, IdLibrary, {base.x + base.w + gap, base.y, button, button}, {.icon = VULKUI_ICON_FORMAT_LIST_BULLETED, .look = Look::Tonal}))
+    {
+        stopTyping();
+        _libraries = _process.libraries();
+        _choosingLibrary = true;
+        vulkui_animate(ui);
+    }
+    drawValue(ui, IdOffset, vulkui_next(&page, button), _offset, sizeof _offset, Scanner::KindAddress, true, Str::LabelOffset);
+
+    auto const under = vulkui_next(&page, vulkui_dp(ui, 14));
+    chooseType(ui, IdFixedType, page, _fixedType, true);
+    vulkui_scroll_end(ui, IdFixedPage, &page);
+    scrollbar(ui, IdFixedBar, area, IdFixedPage);
+
+    auto const &type = Scanner::Types[static_cast<std::size_t>(_fixedType)];
+    Scanner::Entry entry{0, type.size, type.kind};
+    Addr start = 0;
+    bool const valid = (_library || Scanner::parseAddress(_base, start)) && Scanner::parseAddress(_offset, entry.offset);
+    std::string value = Str::ErrEnterValue;
+    bool readable = false;
+    if (valid)
+    {
+        if (_library)
+        {
+            start = _library->base;
+            entry.library = library;
+        }
+        entry.address = start + entry.offset;
+        readable = Scanner::describe(_process, entry, value);
+        value = std::format("0x{:X}  {}", entry.address, value);
+        vulkui_animate_after(ui, ValueRefresh);
+    }
+    vulkui_label(ui, VULKUI_BODY_SMALL, under, VULKUI_LEFT, readable ? theme.on_surface_variant : theme.error, value.c_str(), false);
+
+    if (compactButton(ui, IdAdd, add, {.label = Str::BtnAdd, .icon = VULKUI_ICON_BOOKMARK, .look = Look::Filled, .disabled = !readable}))
+    {
+        Scanner::save(entry);
+        Scanner::setStatus(Scanner::nameOf(entry) + " saved.");
+        vulkui_animate(ui);
+    }
+}
+
+void ScannerPanel::drawLibraries(VulkUI *ui, VulkUIRect area)
+{
+    auto const &theme = *vulkui_theme(ui);
+    float const gap = vulkui_dp(ui, 6);
+    float const button = vulkui_dp(ui, ButtonDp);
+    VulkUIRect const cancel{area.x, area.y + area.h - button - gap, area.w, button};
+    area.h = std::max(0.0f, area.h - button - 2 * gap);
+
+    if (_libraries.empty())
+        vulkui_label(ui, VULKUI_BODY_SMALL, area, VULKUI_CENTER, theme.on_surface_variant, Str::NoLibraries, false);
+    rows(ui,
+         IdLibraryList,
+         IdLibraryBar,
+         area,
+         _libraries.size(),
+         vulkui_dp(ui, 32),
+         [&](std::size_t first, std::size_t n, auto placeOf)
+         {
+             for (auto i = first; i < std::min(first + n, _libraries.size()); ++i)
+             {
+                 auto const place = placeOf(i);
+                 auto const id = IdLibraries + static_cast<VulkUIID>(i);
+                 if (vulkui_clicked(ui, id, place))
+                 {
+                     _library = _libraries[i];
+                     _choosingLibrary = false;
+                     _keypad.open(_offset, _offset, Scanner::KindAddress); // what comes next
+                     vulkui_animate(ui);
+                 }
+                 if (vulkui_is_held(ui, id))
+                     vulkui_draw_rect(ui, place, vulkui_dp(ui, 8), theme.surface_container_highest);
+                 vulkui_label(ui, VULKUI_BODY_MEDIUM, place, VULKUI_LEFT, theme.on_surface, _libraries[i].name().c_str(), false);
+             }
+         });
+    if (compactButton(ui, IdLibraryCancel, cancel, {.label = Str::BtnCancel, .look = Look::Outlined}))
+    {
+        _choosingLibrary = false;
+        vulkui_animate(ui);
+    }
+}
+
 void ScannerPanel::drawSaved(VulkUI *ui, VulkUIRect area, Scanner::State const &state)
 {
+    if (double const now = vulkui_current_frame(ui)->time; now - _searched >= LibraryRefresh)
+    {
+        _searched = now;
+        Scanner::findFixed(_process);
+    }
+
     if (state.savedCount)
     {
         // under the list, far from the buttons of the first rows
@@ -437,7 +586,10 @@ bool ScannerPanel::drawEntry(VulkUI *ui,
     float const box = isSaved ? vulkui_dp(ui, 28) : 0;
     float const width = row.w - 2 * button - box;
 
-    auto const address = std::format("0x{:X}", entry.address);
+    auto address = Scanner::nameOf(entry);
+    // of a long one, what matters is the end
+    for (auto length = entry.library.size(); length > 3 && vulkui_text_width(ui, VULKUI_BODY_MEDIUM, address.c_str()) > width;)
+        address = std::format("{}\u2026+0x{:X}", entry.library.substr(0, --length), entry.offset);
     std::string value;
     bool const readable = Scanner::describe(_process, entry, value);
     vulkui_label(ui, VULKUI_BODY_MEDIUM, {row.x + box, row.y + inset, width, half - inset}, VULKUI_LEFT, theme.on_surface, address.c_str(), false);
@@ -501,7 +653,7 @@ void ScannerPanel::drawEditor(VulkUI *ui, VulkUIRect area)
     Scanner::Pattern pattern{};
     std::string error;
     bool const valid = Scanner::makePattern(_newText, _editing->kind, _editing->size, pattern, error);
-    auto const address = std::format("0x{:X}", _editing->address);
+    auto const address = Scanner::nameOf(*_editing);
     std::string value;
     bool const readable = Scanner::describe(_process, *_editing, value);
     vulkui_animate_after(ui, ValueRefresh);

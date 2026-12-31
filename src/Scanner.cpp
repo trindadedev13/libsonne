@@ -277,6 +277,14 @@ void pressKey(char *text, std::size_t textSize, char const *key, int kind)
         text[1] = 'x';
         text[2] = '\0';
     }
+    else if (kind == KindAddress)
+    {
+        if (std::strcmp(text, "0") == 0)
+            text[0] = '\0';
+        // more digits do not fit in an address
+        if (std::strlen(text) + std::strlen(key) <= 2 * sizeof(Addr) && std::strspn(key, "0123456789ABCDEF") == std::strlen(key))
+            std::strcat(text, key);
+    }
     else if (std::strcmp(key, Str::Key00) == 0 && length + 2 < textSize)
     {
         text[length] = '0';
@@ -374,7 +382,7 @@ void startRefineScan(Process &process, Pattern pattern, std::size_t size)
         .detach();
 }
 
-bool reset(std::function<bool()> const &change)
+bool reset(std::function<bool()> const &change, bool isSameApp)
 {
     if (g_scanning.exchange(true))
         return false;
@@ -387,7 +395,10 @@ bool reset(std::function<bool()> const &change)
         if (changed)
         {
             g_results.clear();
-            g_saved.clear();
+            std::erase_if(g_saved, [&](Entry const &entry)
+                          { return !isSameApp || entry.library.empty(); });
+            for (auto &entry : g_saved)
+                entry.address = 0;
             g_frozen.clear();
             g_activeSize = 0;
             g_status = Str::Ready;
@@ -396,6 +407,34 @@ bool reset(std::function<bool()> const &change)
     }
     g_scanning.store(false);
     return changed;
+}
+
+void findFixed(Process &process)
+{
+    auto const isLost = [](Entry const &entry)
+    {
+        return !entry.library.empty() && !entry.address;
+    };
+    int changes = 0;
+    {
+        std::lock_guard lock{g_dataMutex};
+        if (std::ranges::none_of(g_saved, isLost))
+            return;
+        changes = g_changes;
+    }
+
+    auto const libraries = process.libraries();
+    std::lock_guard lock{g_dataMutex};
+    if (changes != g_changes)
+        return; // they are of the process before
+    for (auto &entry : g_saved)
+        if (isLost(entry))
+            for (auto const &library : libraries)
+                if (library.name() == entry.library)
+                {
+                    entry.address = library.base + entry.offset;
+                    break;
+                }
 }
 
 void clearResults()
@@ -463,7 +502,21 @@ void setFrozen(Process &process, Entry const &entry, bool frozen)
         unfreeze(entry);
     else if (std::find(g_saved.begin(), g_saved.end(), entry) != g_saved.end() &&
              !freeze(process, entry))
-        g_status = std::format("Could not read 0x{:X}.", entry.address);
+        g_status = std::format("Could not read {}.", nameOf(entry));
+}
+
+std::string nameOf(Entry const &entry)
+{
+    return entry.library.empty() ? std::format("0x{:X}", entry.address)
+                                 : std::format("{}+0x{:X}", entry.library, entry.offset);
+}
+
+bool parseAddress(char const *text, Addr &out)
+{
+    char *end = nullptr;
+    errno = 0;
+    out = std::strtoull(text, &end, 16);
+    return !errno && end != text && !*end && *text != '-';
 }
 
 int typeOf(Entry const &entry)
@@ -516,7 +569,7 @@ bool describe(Process &process, Entry const &entry, std::string &out)
     Pattern bytes{};
     if (!readBytes(process, entry, bytes))
     {
-        out = Str::Unreadable;
+        out = entry.library.empty() || entry.address ? Str::Unreadable : Str::NotLoaded;
         return false;
     }
     out = std::format("{}: {}",
@@ -538,7 +591,7 @@ bool writeValue(Process &process, Entry const &entry, char const *text)
     std::lock_guard lock{g_dataMutex};
     if (!writeBytes(process, entry, bytes))
     {
-        g_status = std::format("Could not write to 0x{:X}.", entry.address);
+        g_status = std::format("Could not write to {}.", nameOf(entry));
         return false;
     }
     // what is frozen there, maybe as another type, keeps the new value from now on
@@ -546,7 +599,7 @@ bool writeValue(Process &process, Entry const &entry, char const *text)
         if (f.entry.address < entry.address + entry.size &&
             entry.address < f.entry.address + f.entry.size)
             readBytes(process, f.entry, f.bytes);
-    g_status = std::format("0x{:X} is now {}.", entry.address, text);
+    g_status = std::format("{} is now {}.", nameOf(entry), text);
     return true;
 }
 

@@ -24,6 +24,11 @@ struct Library
 {
     Addr base;
     std::string path;
+
+    std::string name() const
+    {
+        return path.substr(path.rfind('/') + 1);
+    }
 };
 
 static auto defaultIgnored = std::vector<std::string_view>{"/dev/",
@@ -109,6 +114,10 @@ struct Process
 
     std::unique_ptr<Library> findLibrary(std::string_view libName);
 
+    // The ones of the app, not of the system, each one once and where it starts. The path of one
+    // that is inside of an apk is apk!/name.
+    std::vector<Library> libraries();
+
     template <typename T>
     ssize_t readMemory(Addr addr, T dst)
     {
@@ -132,6 +141,9 @@ struct Process
         return selfProc;
     }
 private:
+    // The name that the library that starts there gives to itself; empty if there is none.
+    std::string readSoname(Addr base);
+
     // The maps, to read them line by line; text has to live as long as the file.
     std::FILE *openMaps(std::string &text);
 

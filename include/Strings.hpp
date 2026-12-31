@@ -35,6 +35,13 @@ namespace Str
     inline constexpr char const *TabScan             = "Scan";
     inline constexpr char const *Unreadable          = "[unreadable]";
 
+    inline constexpr char const *TabFixed            = "Fixed";
+    inline constexpr char const *BtnAdd              = "Add to saved";
+    inline constexpr char const *LabelBase           = "Base";
+    inline constexpr char const *LabelOffset         = "Offset";
+    inline constexpr char const *NoLibraries         = "This app has no libraries";
+    inline constexpr char const *NotLoaded           = "[library not loaded]";
+
     // Keypad keys (also compared by name in the click handler)
     inline constexpr char const *KeyDel   = "Del";
     inline constexpr char const *KeyClear = "Clear";
@@ -46,6 +53,12 @@ namespace Str
         {"4", "5", "6", "-"},
         {"7", "8", "9", "."},
         {"0", Key00, KeyClear, KeyHex}};
+    // the ones of an address
+    inline constexpr char const *HexKeys[4][5] = {
+        {"1", "2", "3", "A", "B"},
+        {"4", "5", "6", "C", "D"},
+        {"7", "8", "9", "E", "F"},
+        {"0", Key00, "000", KeyClear, KeyDel}};
 } // namespace Str
 
 } // namespace Sonne

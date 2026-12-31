@@ -1,6 +1,8 @@
 #pragma once
 
 #include <optional>
+#include <string>
+#include <vector>
 #include <vulkui/vulkui.h>
 
 #include "Keypad.hpp"
@@ -38,8 +40,17 @@ public:
 private:
     void drawContent(VulkUI *, VulkUIRect all);
     void drawRail(VulkUI *, VulkUIRect area, Scanner::State const &);
-    // A text with a number: a tap on it opens the keypad.
-    void drawValue(VulkUI *, VulkUIID id, VulkUIRect place, char *text, std::size_t size, int kind, bool enabled);
+    // A text with a number: a tap on it opens the keypad. If shown is not nullptr, it is seen
+    // instead of the text. True when it was clicked.
+    bool drawValue(VulkUI *,
+                   VulkUIID id,
+                   VulkUIRect place,
+                   char *text,
+                   std::size_t size,
+                   int kind,
+                   bool enabled,
+                   char const *label = nullptr,
+                   char const *shown = nullptr);
 
     // One address of a list: its value, a button to edit it and another one. The saved ones also
     // have a box to freeze them. Returns true if the other button was clicked.
@@ -50,6 +61,9 @@ private:
     void drawScan(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawResults(VulkUI *, VulkUIRect area, Scanner::State const &);
     void drawSaved(VulkUI *, VulkUIRect area, Scanner::State const &);
+    // To save an address by its base, that may be a library, and its offset.
+    void drawFixed(VulkUI *, VulkUIRect area);
+    void drawLibraries(VulkUI *, VulkUIRect area);
     void drawEditor(VulkUI *, VulkUIRect area);
     void drawStatus(VulkUI *, VulkUIRect area, Scanner::State const &);
 
@@ -63,6 +77,14 @@ private:
     std::optional<Scanner::Entry> _editing; // instead of the lists
     bool _editingSaved = false;
     char _newText[96] = "";
+
+    char _base[96] = "0"; // used if there is no library
+    char _offset[96] = "0";
+    std::optional<Library> _library;
+    int _fixedType = Scanner::DefaultType;
+    bool _choosingLibrary = false;
+    std::vector<Library> _libraries;
+    double _searched = 0; // when, for the libraries of the saved ones
 };
 
 } // namespace Sonne

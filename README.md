@@ -17,7 +17,7 @@ The overlay is drawn with [VulkUI](https://github.com/trindadedev13/VulkUI), a s
 git submodule update --init
 ```
 
-VulkUI draws with Vulkan, in a thread of its own, to an `AImageReader`; each image is then put over the game with OpenGL ES (see `src/VulkUI/Overlay.cpp`). Drag the panel by its title to move it. A tap on a value opens the keypad, in a window of its own.
+VulkUI draws with Vulkan, in a thread of its own, to an `AImageReader`; each image is then put over the game with OpenGL ES (see `src/VulkUI/Overlay.cpp`). Drag the panel by its title to move it. A tap on a value opens the keypad, in a window of its own. `Fixed` saves an address as a base, that can be a library, plus an offset.
 
 The addresses found and the saved ones show the value that they have now. "Edit" writes another one, as any type (Int8 to Int64, UInt8 to UInt64, Float or Double). The box of a saved one freezes its value.
 

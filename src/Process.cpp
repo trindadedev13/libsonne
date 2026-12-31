@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <elf.h>
 #include <fcntl.h>
 #include <memory>
 #include <string>
@@ -218,6 +219,101 @@ std::unique_ptr<Library> Process::findLibrary(std::string_view name)
     if (!found)
         return nullptr;
     return std::make_unique<Library>(base, fPath);
+}
+
+std::string Process::readSoname(Addr base)
+{
+    auto const read = [&](Addr addr, auto &dst)
+    {
+        return readMemory(addr, &dst, sizeof dst) == static_cast<ssize_t>(sizeof dst);
+    };
+
+    Elf64_Ehdr header{};
+    if (!read(base, header) || std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
+        header.e_ident[EI_CLASS] != ELFCLASS64)
+        return {};
+
+    Addr dynamic = 0;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < header.e_phnum; ++i)
+    {
+        Elf64_Phdr part{};
+        if (!read(base + header.e_phoff + i * sizeof part, part))
+            return {};
+        if (part.p_type != PT_DYNAMIC)
+            continue;
+        dynamic = base + part.p_vaddr;
+        count = part.p_memsz / sizeof(Elf64_Dyn);
+    }
+
+    Addr names = 0;
+    std::size_t name = 0;
+    for (std::size_t i = 0; i < std::min<std::size_t>(count, 256); ++i)
+    {
+        Elf64_Dyn item{};
+        if (!read(dynamic + i * sizeof item, item) || item.d_tag == DT_NULL)
+            break;
+        if (item.d_tag == DT_STRTAB)
+            names = item.d_un.d_ptr;
+        else if (item.d_tag == DT_SONAME)
+            name = item.d_un.d_val;
+    }
+    if (!names || !name)
+        return {};
+    if (names < base) // some linkers change it to where it is
+        names += base;
+
+    std::string text;
+    for (char c; text.size() < 128 && read(names + name + text.size(), c) && c;)
+        text += c;
+    return text;
+}
+
+std::vector<Library> Process::libraries()
+{
+    std::string mapsText;
+    auto *mapsFile = openMaps(mapsText);
+    if (!mapsFile)
+        return {};
+
+    std::vector<Library> found;
+    char *line = nullptr;
+    std::size_t size = 0;
+    while (getline(&line, &size, mapsFile) > 0)
+    {
+        unsigned long start = 0, offset = 0;
+        char perms[5];
+        auto const *slash = std::strchr(line, '/');
+        if (!slash || std::sscanf(line, "%lx-%*x %4s %lx", &start, perms, &offset) != 3 || perms[0] != 'r')
+            continue;
+
+        std::string path{slash, std::strcspn(slash, "\n")};
+        if (path.ends_with(" (deleted)"))
+            path.resize(path.size() - std::strlen(" (deleted)"));
+        if (std::ranges::any_of(std::array{"/system/", "/system_ext/", "/product/", "/vendor/", "/apex/", "/dev/"},
+                                [&](char const *folder)
+                                { return path.starts_with(folder); }))
+            continue;
+
+        if (path.ends_with(".apk"))
+        {
+            // Android can load a library without taking it out of the apk
+            auto const name = readSoname(start);
+            if (name.empty())
+                continue;
+            path += "!/" + name;
+        }
+        else if (!path.ends_with(".so") || offset != 0)
+        {
+            continue;
+        }
+        if (std::ranges::none_of(found, [&](Library const &other)
+                                 { return other.path == path; }))
+            found.push_back({start, path});
+    }
+    std::free(line);
+    std::fclose(mapsFile);
+    return found;
 }
 
 ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)

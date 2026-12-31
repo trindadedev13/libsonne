@@ -20,7 +20,8 @@ enum Kind : int
 {
     KindSigned,
     KindUnsigned,
-    KindFloat
+    KindFloat,
+    KindAddress // only for the keypad: hexadecimal, without 0x
 };
 
 using Pattern = std::array<std::uint8_t, 8>;
@@ -52,10 +53,16 @@ struct Entry
     int kind; // how to show it
     bool frozen = false; // only the saved ones
 
+    // A fixed one: the offset from where a library starts. The library is in another place each
+    // time that the game runs, and address changes with it; 0: it is not loaded yet.
+    std::string library{};
+    Addr offset = 0;
+
     // it is the same one, even if it is shown in another way
     bool operator==(Entry const &other) const
     {
-        return address == other.address && size == other.size;
+        return size == other.size && library == other.library &&
+               (library.empty() ? address == other.address : offset == other.offset);
     }
 };
 
@@ -84,8 +91,11 @@ void pressKey(char *text, std::size_t textSize, char const *key, int kind);
 void setStatus(std::string text);
 void clearResults();
 // For another process: runs change(), while nothing here uses the old one, and if it returns true
-// forgets every address. False if it did not, or if there is a scan running.
-bool reset(std::function<bool()> const &change);
+// forgets every address, except the fixed ones if it is the same app: see findFixed(). False if it
+// did not, or if there is a scan running.
+bool reset(std::function<bool()> const &change, bool isSameApp = false);
+// Looks for the libraries of the saved addresses that have none yet.
+void findFixed(Process &);
 void startInitialScan(Process &, Pattern pattern, std::size_t size, int kind);
 void startRefineScan(Process &, Pattern pattern, std::size_t size);
 
@@ -100,6 +110,10 @@ void changeSaved(Process &, Entry const &before, Entry const &after);
 // not change it. It is the value that is there now, or the one of the next writeValue().
 void setFrozen(Process &, Entry const &entry, bool frozen);
 
+// The address, or library+offset.
+std::string nameOf(Entry const &entry);
+// Hexadecimal. False: it is not a number.
+bool parseAddress(char const *text, Addr &out);
 int typeOf(Entry const &entry); // index of Types
 
 // The value that is there now, in a way that makePattern() understands. False: it can not be read.

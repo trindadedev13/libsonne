@@ -253,7 +253,7 @@ void Target::attachNow(RunningApp const &app)
                      app.name.data());
         return result == 0;
     };
-    if (same ? !change() : !Scanner::reset(change))
+    if (same ? !change() : !Scanner::reset(change, state().attached.name == app.name))
     {
         fail(result == 0          ? std::string{"Wait until the scan ends."}
              : result == -ESRCH ? app.name + " is not running anymore. Refresh the list."
