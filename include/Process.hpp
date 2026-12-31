@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -44,9 +45,23 @@ static auto getProcessName(std::string const &pid = "self")
     return name;
 }
 
+// How to reach a memory that this process has no access to: see app/src/Target.hpp.
+// It is used from many threads.
+struct Memory
+{
+    virtual ~Memory() = default;
+    // as pread() and pwrite()
+    virtual ssize_t read(Addr addr, void *dst, std::size_t size) = 0;
+    virtual ssize_t write(Addr addr, void const *src, std::size_t size) = 0;
+    // the text of /proc/<pid>/maps
+    virtual std::string maps() = 0;
+};
+
 struct Process
 {
     Process(ILogger &, std::string const &pid);
+    // Everything goes through it; it has to live longer.
+    Process(ILogger &, Memory &);
     ~Process();
 
     // disable copy
@@ -83,7 +98,7 @@ struct Process
 
     inline bool writeAt(Addr addr, void const *value, std::size_t valueSize)
     {
-        return pwrite(_memFileFd, value, valueSize, addr) ==
+        return writeMemory(addr, value, valueSize) ==
                static_cast<ssize_t>(valueSize);
     }
 
@@ -117,12 +132,16 @@ struct Process
         return selfProc;
     }
 private:
+    // The maps, to read them line by line; text has to live as long as the file.
+    std::FILE *openMaps(std::string &text);
+
     // to not cause circular init, we use our ref of logger
     // instead of state#getLogger()
     ILogger &_logger;
     std::string _pid;
     pid_t _pidInt = -1;
     int _memFileFd = -1; // /proc/<pid>/mem
+    Memory *_memory = nullptr; // instead of the ones above
 };
 
 } // namespace Sonne

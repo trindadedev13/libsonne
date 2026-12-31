@@ -209,7 +209,6 @@ void ScannerPanel::draw(VulkUI *ui)
 {
     auto const &frame = *vulkui_current_frame(ui);
     auto const &theme = *vulkui_theme(ui);
-    auto const state = Scanner::state();
     VulkUIRect const all{0, 0, frame.width, frame.height};
     float const radius = vulkui_dp(ui, 28);
     float const pad = vulkui_dp(ui, 16);
@@ -218,7 +217,7 @@ void ScannerPanel::draw(VulkUI *ui)
     vulkui_draw_rect(ui, all, radius, theme.surface_container);
     vulkui_push_round_clip(ui, all, radius);
 
-    float y = vulkui_dp(ui, HeaderDp);
+    float const y = vulkui_dp(ui, HeaderDp);
     vulkui_draw_rect(ui,
                      {(all.w - vulkui_dp(ui, 32)) / 2, vulkui_dp(ui, 6), vulkui_dp(ui, 32), vulkui_dp(ui, 4)},
                      vulkui_dp(ui, 2),
@@ -231,6 +230,22 @@ void ScannerPanel::draw(VulkUI *ui)
                  Str::WindowTitle,
                  true);
 
+    drawContent(ui, {0, y, all.w, all.h - y});
+
+    vulkui_pop_clip(ui);
+    vulkui_draw_outline(ui, all, radius, line, theme.outline_variant);
+}
+
+void ScannerPanel::drawContent(VulkUI *ui, VulkUIRect all)
+{
+    auto const state = Scanner::state();
+    float const pad = vulkui_dp(ui, 16);
+    if (state.changes != _changes)
+    {
+        _changes = state.changes; // it was of another process
+        _editing.reset();
+    }
+
     M3Item items[3]{};
     auto const resultsLabel = std::format("{} ({})", Str::TabResults, state.resultCount);
     auto const savedLabel = std::format("{} ({})", Str::TabSaved, state.savedCount);
@@ -241,16 +256,15 @@ void ScannerPanel::draw(VulkUI *ui)
     M3Tabs tabs{};
     tabs.position = &position;
     float const tabsHeight = m3_tabs_height(ui, items, 3, &tabs);
-    int const hit = m3_tabs(ui, IdTabs, {0, y, all.w, tabsHeight}, items, 3, _tab, &tabs);
+    int const hit = m3_tabs(ui, IdTabs, {all.x, all.y, all.w, tabsHeight}, items, 3, _tab, &tabs);
     if (hit >= 0)
     {
         _tab = hit;
         _editing.reset();
     }
-    y += tabsHeight;
 
     float const statusHeight = vulkui_dp(ui, 52);
-    VulkUIRect const area{0, y, all.w, std::max(0.0f, all.h - y - statusHeight)};
+    VulkUIRect const area{all.x, all.y + tabsHeight, all.w, std::max(0.0f, all.h - tabsHeight - statusHeight)};
     if (_editing)
     {
         drawEditor(ui, {area.x + pad, area.y, area.w - 2 * pad, area.h});
@@ -270,12 +284,9 @@ void ScannerPanel::draw(VulkUI *ui)
         }
     }
 
-    y = all.h - statusHeight;
-    m3_divider(ui, {0, y, all.w, line});
-    drawStatus(ui, {pad, y, all.w - 2 * pad, statusHeight}, state);
-
-    vulkui_pop_clip(ui);
-    vulkui_draw_outline(ui, all, radius, line, theme.outline_variant);
+    float const y = all.y + all.h - statusHeight;
+    m3_divider(ui, {all.x, y, all.w, vulkui_dp(ui, 1)});
+    drawStatus(ui, {all.x + pad, y, all.w - 2 * pad, statusHeight}, state);
 
     if (state.scanning)
         vulkui_animate_after(ui, ScanRefresh);

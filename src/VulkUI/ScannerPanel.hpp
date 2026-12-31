@@ -22,8 +22,10 @@ public:
 
     explicit ScannerPanel(Process &process);
 
-    // Between vulkui_begin() and vulkui_end().
+    // Between vulkui_begin() and vulkui_end(). A panel with a title, in all of the surface.
     void draw(VulkUI *);
+    // The same without the panel nor the title, for a program that has its own.
+    void drawContent(VulkUI *, VulkUIRect all);
 
 private:
     // One address of a list: its value, a button to edit it and another one. The saved ones also
@@ -41,6 +43,7 @@ private:
     char _text[96] = "0";
     int _type = Scanner::DefaultType; // index of Scanner::Types
     int _tab = 0;
+    int _changes = 0; // of Scanner::State
 
     std::optional<Scanner::Entry> _editing; // instead of the lists
     bool _editingSaved = false;

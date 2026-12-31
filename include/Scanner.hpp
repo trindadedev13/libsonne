@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,7 @@ struct State
     std::size_t savedCount;
     std::size_t activeSize; // of the results
     int activeKind;
+    int changes; // how many times reset() worked
     std::string status;
 };
 
@@ -81,6 +83,9 @@ void pressKey(char *text, std::size_t textSize, char const *key, int kind);
 
 void setStatus(std::string text);
 void clearResults();
+// For another process: runs change(), while nothing here uses the old one, and if it returns true
+// forgets every address. False if it did not, or if there is a scan running.
+bool reset(std::function<bool()> const &change);
 void startInitialScan(Process &, Pattern pattern, std::size_t size, int kind);
 void startRefineScan(Process &, Pattern pattern, std::size_t size);
 

@@ -47,6 +47,12 @@ Process::Process(ILogger &logger, std::string const &pid)
     }
 }
 
+Process::Process(ILogger &logger, Memory &memory)
+    : _logger{logger},
+      _memory{&memory}
+{
+}
+
 Process::~Process()
 {
     if (_memFileFd >= 0)
@@ -57,7 +63,8 @@ Process::Process(Process &&other) noexcept
     : _logger{other._logger},
       _pid{std::move(other._pid)},
       _pidInt{std::move(other._pidInt)},
-      _memFileFd{std::exchange(other._memFileFd, -1)}
+      _memFileFd{std::exchange(other._memFileFd, -1)},
+      _memory{other._memory}
 {
 }
 
@@ -70,6 +77,19 @@ static bool shouldIgnore(std::vector<std::string_view> const &shouldIgnore, std:
                                });
 }
 
+std::FILE *Process::openMaps(std::string &text)
+{
+    auto const path = "/proc/" + _pid + "/maps";
+    if (_memory)
+        text = _memory->maps();
+    auto *file = !_memory        ? std::fopen(path.c_str(), "r")
+                 : text.empty() ? nullptr
+                                : fmemopen(text.data(), text.size(), "r");
+    if (!file)
+        _logger.e("can't open file ", _memory ? "maps" : path, ": ", strerror(errno));
+    return file;
+}
+
 std::vector<Addr> Process::scanOnce(void const *target,
                                     std::size_t targetSize,
                                     std::size_t stride,
@@ -77,7 +97,7 @@ std::vector<Addr> Process::scanOnce(void const *target,
                                     std::string_view onlyPath,
                                     bool anyPerm)
 {
-    if (Config::external)
+    if (Config::external && !_memory)
     {
         if (_memFileFd <= 0)
         {
@@ -86,13 +106,10 @@ std::vector<Addr> Process::scanOnce(void const *target,
         }
     }
 
-    auto mapsFilePath = "/proc/" + _pid + "/maps";
-    auto *mapsFile = std::fopen(mapsFilePath.c_str(), "r");
+    std::string mapsText;
+    auto *mapsFile = openMaps(mapsText);
     if (!mapsFile)
-    {
-        _logger.e("can't open file ", mapsFilePath, ": ", strerror(errno));
         return {};
-    }
 
     // chunked buf to read 1mb of memFd per scan
     constexpr auto ChunkSize = 1 << 20; // 1mb
@@ -105,6 +122,9 @@ std::vector<Addr> Process::scanOnce(void const *target,
 
     // our addr in the buffer
     auto selfAddr = reinterpret_cast<uintptr_t>(target);
+
+    // in another process they are the addresses of something else
+    bool const isSelf = !_memory && _pidInt == getpid();
 
     std::vector<Addr> addrs;
     char line[512];
@@ -146,11 +166,11 @@ std::vector<Addr> Process::scanOnce(void const *target,
                 auto foundAddr = addr + i;
 
                 // check bounds within the buffer
-                if (foundAddr >= bufLow && foundAddr < bufHigh)
+                if (isSelf && foundAddr >= bufLow && foundAddr < bufHigh)
                     continue;
 
                 // ignore the target itself in the memory
-                if (foundAddr >= selfAddr && foundAddr < selfAddr + targetSize)
+                if (isSelf && foundAddr >= selfAddr && foundAddr < selfAddr + targetSize)
                     continue;
 
                 addrs.push_back(foundAddr);
@@ -164,13 +184,10 @@ std::vector<Addr> Process::scanOnce(void const *target,
 
 std::unique_ptr<Library> Process::findLibrary(std::string_view name)
 {
-    auto mapsFilePath = "/proc/" + _pid + "/maps";
-    auto *mapsFile = std::fopen(mapsFilePath.c_str(), "r");
+    std::string mapsText;
+    auto *mapsFile = openMaps(mapsText);
     if (!mapsFile)
-    {
-        _logger.e("can't open file ", mapsFilePath, ": ", strerror(errno));
         return nullptr;
-    }
 
     Addr base = 0;
     std::string fPath;
@@ -205,6 +222,9 @@ std::unique_ptr<Library> Process::findLibrary(std::string_view name)
 
 ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)
 {
+    if (_memory)
+        return _memory->read(addr, dst, dstSize);
+
     if constexpr (Config::external)
     {
         return pread(_memFileFd, dst, dstSize, addr);
@@ -219,6 +239,9 @@ ssize_t Process::readMemory(Addr addr, void *dst, std::size_t dstSize)
 
 ssize_t Process::writeMemory(Addr addr, void const *src, std::size_t srcSize)
 {
+    if (_memory)
+        return _memory->write(addr, src, srcSize);
+
     if constexpr (Config::external)
     {
         return pwrite(_memFileFd, src, srcSize, addr);

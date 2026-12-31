@@ -27,6 +27,18 @@ The previous one, with ImGui, is still there. Every script that builds accepts i
 SONNE_UI=imgui ./external.sh
 ```
 
+## App (root)
+
+`apk.sh` builds an app, with [vapk](https://github.com/trindadedev13/vapk), that works as Cheat Engine: it lists the apps that are running, attaches to the one that you choose, and scans and edits its memory. Nothing is put in the game, and it does not have to be restarted.
+
+```sh
+./apk.sh
+```
+
+The output is `app/.build/signed.apk`. The button at the top right floats the scanner over the game; frozen values need it, because Android stops the apps that are not seen.
+
+Only a small program of the app runs as root (see `app/src/Helper.cpp`): it reads and writes the memory for the app.
+
 ## External mode (root)
 
 `external.sh` starts the app and inject `libsonne.so` into the app's process.

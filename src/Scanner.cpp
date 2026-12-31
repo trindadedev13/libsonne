@@ -30,6 +30,7 @@ auto &g_results = *new std::vector<Addr>;
 auto &g_saved = *new std::vector<Entry>;
 std::size_t g_activeSize = 0;
 int g_activeKind = KindSigned;
+int g_changes = 0;
 auto &g_status = *new std::string{Str::Ready};
 std::atomic<bool> g_scanning{false};
 
@@ -98,6 +99,41 @@ void keepFrozen(Process &process)
     }
 }
 
+// Which ones have the pattern now. They are in order, so the ones that are near each other are
+// read together: there may be millions, and each read is a system call or more.
+std::vector<Addr> keepEqual(Process &process,
+                            std::vector<Addr> const &candidates,
+                            Pattern const &pattern,
+                            std::size_t size)
+{
+    constexpr std::size_t BlockSize = 1 << 16;
+    std::vector<std::uint8_t> block(BlockSize);
+    std::vector<Addr> matched;
+
+    for (std::size_t i = 0; i < candidates.size();)
+    {
+        auto const start = candidates[i];
+        auto end = i + 1;
+        while (end < candidates.size() && candidates[end] - start + size <= BlockSize)
+            ++end;
+        auto const want = static_cast<std::size_t>(candidates[end - 1] - start) + size;
+        auto const got = process.readMemory(start, block.data(), want);
+
+        auto const first = i;
+        for (; i < end; ++i)
+        {
+            auto const at = static_cast<std::size_t>(candidates[i] - start);
+            if (got < static_cast<ssize_t>(at + size))
+                break; // something before it can not be read: goes on from here
+            if (std::memcmp(block.data() + at, pattern.data(), size) == 0)
+                matched.push_back(candidates[i]);
+        }
+        if (i == first)
+            ++i; // not even the first one
+    }
+    return matched;
+}
+
 // With the value that is there now. False: it can not be read.
 bool freeze(Process &process, Entry const &entry)
 {
@@ -120,7 +156,7 @@ bool freeze(Process &process, Entry const &entry)
 State state()
 {
     std::lock_guard lock{g_dataMutex};
-    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_activeKind, g_status};
+    return {g_scanning.load(), g_results.size(), g_saved.size(), g_activeSize, g_activeKind, g_changes, g_status};
 }
 
 std::vector<Entry> results(std::size_t first, std::size_t count)
@@ -327,17 +363,7 @@ void startRefineScan(Process &process, Pattern pattern, std::size_t size)
     setStatus(Str::CheckingCandidates);
     std::thread([&process, pattern, size, candidates = std::move(snapshot)]() mutable
                 {
-                    std::vector<Addr> matched;
-                    matched.reserve(candidates.size());
-                    Pattern current{};
-                    for (auto address : candidates)
-                    {
-                        if (process.readMemory(address, current.data(), size) !=
-                            static_cast<ssize_t>(size))
-                            continue;
-                        if (std::memcmp(current.data(), pattern.data(), size) == 0)
-                            matched.push_back(address);
-                    }
+                    auto matched = keepEqual(process, candidates, pattern, size);
                     {
                         std::lock_guard lock{g_dataMutex};
                         g_results = std::move(matched);
@@ -346,6 +372,30 @@ void startRefineScan(Process &process, Pattern pattern, std::size_t size)
                     }
                     g_scanning.store(false); })
         .detach();
+}
+
+bool reset(std::function<bool()> const &change)
+{
+    if (g_scanning.exchange(true))
+        return false;
+
+    bool changed = false;
+    {
+        // also stops the thread that writes the frozen values
+        std::lock_guard lock{g_dataMutex};
+        changed = change();
+        if (changed)
+        {
+            g_results.clear();
+            g_saved.clear();
+            g_frozen.clear();
+            g_activeSize = 0;
+            g_status = Str::Ready;
+            ++g_changes;
+        }
+    }
+    g_scanning.store(false);
+    return changed;
 }
 
 void clearResults()
