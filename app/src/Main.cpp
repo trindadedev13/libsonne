@@ -109,7 +109,8 @@ int runKeypad(VulkUIApp *app, void *)
         auto const *frame = vulkui_current_frame(ui);
         VulkUIExt::useLook(ui, VULKUI_FOLLOW_SYSTEM);
         vulkui_window_handle(app, {0, 0, frame->width, vulkui_dp(ui, Keypad::HeaderDp)});
-        keypad().draw(ui, {0, 0, frame->width, frame->height});
+        bool const isBlurred = vulkui_window_blur(app, VulkUIExt::WindowBlur, VulkUIExt::WindowRadius);
+        keypad().draw(ui, {0, 0, frame->width, frame->height}, isBlurred);
         if (!keypad().isOpen())
             vulkui_quit(app);
         shareKeypad(app, revision);
@@ -125,7 +126,7 @@ VulkUIWindow floating(int (*run)(VulkUIApp *, void *), float x, float y, float w
     window.y = y;
     window.width = width;
     window.height = height;
-    window.transparent = window.frameless = window.on_top = true;
+    window.transparent = window.frameless = window.on_top = window.blur = true;
     return window;
 }
 
@@ -149,6 +150,8 @@ int runFloating(VulkUIApp *app, void *)
         VulkUIRect const all{0, 0, frame->width, frame->height};
         bool const wasOpen = open;
 
+        // not around the bubble, that is round
+        bool const isBlurred = vulkui_window_blur(app, open ? VulkUIExt::WindowBlur : 0, VulkUIExt::WindowRadius);
         VulkUIExt::useLook(ui, VULKUI_FOLLOW_SYSTEM);
         if (int const now = g_chosen; now != chosen)
         {
@@ -179,7 +182,7 @@ int runFloating(VulkUIApp *app, void *)
                 }
                 vulkui_animate_after(ui, AlivePeriod);
             }
-            panel.draw(ui, state.alive ? state.attached.name.c_str() : "This process has ended");
+            panel.draw(ui, state.alive ? state.attached.name.c_str() : "This process has ended", isBlurred);
             if (VulkUIExt::button(ui, IdClose, {side, y, icon, icon}, {.icon = VULKUI_ICON_CLOSE}))
             {
                 panel.stopTyping();
