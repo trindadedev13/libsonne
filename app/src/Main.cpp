@@ -5,7 +5,7 @@
 #include <vulkui/app.h>
 #include <vulkui/adaptive.h>
 
-#include "Launch.hpp"
+#include "AndroidApps.hpp"
 #include "Logger.hpp"
 #include "Process.hpp"
 #include "Screen.hpp"
@@ -54,6 +54,14 @@ Target &target(ANativeActivity const *activity = nullptr)
     // the path is from Android, and has no quotes
     static auto &one = *new Target{{"su", "-c", "exec '" + helperPath() + "'"},
                                    activity && activity->internalDataPath ? activity->internalDataPath : ""};
+    return one;
+}
+
+// As target().
+Apps &apps(ANativeActivity const *activity)
+{
+    static auto &source = *new AndroidApps{activity};
+    static auto &one = *new Apps{source};
     return one;
 }
 
@@ -230,7 +238,8 @@ extern "C" int vulkui_main(VulkUIApp *app)
     if (!ui)
         return 1;
 
-    Screen screen{target(static_cast<ANativeActivity *>(vulkui_native_handle(app)))};
+    auto const *activity = static_cast<ANativeActivity *>(vulkui_native_handle(app));
+    Screen screen{target(activity), apps(activity)};
     if (!target().state().listed)
         target().refresh();
 

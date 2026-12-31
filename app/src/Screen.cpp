@@ -1,7 +1,9 @@
 #include "Screen.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <string_view>
 #include <utility>
 #include <vulkui/adaptive.h>
@@ -14,16 +16,22 @@ namespace
 
 enum Id : VulkUIID
 {
-    IdRefresh = 1,
+    IdPage = 1,
     IdSearch,
-    IdClear,
     IdBusy,
-    IdList,
-    IdListBar,
     IdMessage,
     IdRetry,
+    IdPull,
+    IdBackground,
     IdApps = 0x10000000 // one for each process, by its pid
 };
+
+// dp, as the lists of iOS
+constexpr float RowDp = 64;
+constexpr float RadiusDp = 26;
+constexpr float SideDp = 17;
+constexpr float IconDp = 42;
+constexpr float RefreshDp = 48; // the space of the spinner
 
 bool matches(std::string_view name, std::string_view search)
 {
@@ -32,6 +40,29 @@ bool matches(std::string_view name, std::string_view search)
         return std::tolower(a) == std::tolower(b);
     };
     return search.empty() || !std::ranges::search(name, search, same).empty();
+}
+
+// A part of a group: the rounded corners are only where it begins and where it ends.
+void drawCard(VulkUI *ui, VulkUIRect place, bool isFirst, bool isLast, VulkUIColor color)
+{
+    float const radius = vulkui_dp(ui, RadiusDp);
+    float const top = isFirst ? radius : 0;
+    float const bottom = isLast ? radius : 0;
+    float const radii[]{top, top, bottom, bottom};
+    vulkui_draw_smooth(ui, place, radii, color, color);
+}
+
+// Returns where it is.
+VulkUIRect drawHeader(VulkUI *ui, VulkUIColumn *page, char const *title)
+{
+    float const side = vulkui_dp(ui, SideDp);
+    page->y += vulkui_dp(ui, 8);
+    auto place = vulkui_next(page, vulkui_dp(ui, 28));
+    place.x += side;
+    place.w -= 2 * side;
+    vulkui_label(ui, VULKUI_GLASS_BODY, place, VULKUI_LEFT, vulkui_theme(ui)->on_surface_variant, title, true);
+    page->y -= vulkui_dp(ui, 4);
+    return place;
 }
 
 } // namespace
@@ -46,9 +77,6 @@ bool Screen::draw(VulkUI *ui)
     auto const *frame = vulkui_current_frame(ui);
     auto const &theme = *vulkui_theme(ui);
     auto const state = _target.state();
-    float const bottom = std::max(frame->inset_bottom, frame->inset_keyboard);
-    VulkUIRect const area{0, frame->inset_top, frame->width, std::max(0.0f, frame->height - frame->inset_top - bottom)};
-
     bool attached = false;
     if (_attaching && !state.busy)
     {
@@ -62,47 +90,45 @@ bool Screen::draw(VulkUI *ui)
             say(state.message);
     }
 
-    float const gap = vulkui_dp(ui, 16);
-    float const icon = vulkui_dp(ui, 40);
-    VulkUIColumn page{area.x + gap, area.y, area.w - 2 * gap, vulkui_dp(ui, 4)};
+    if (!state.busy)
+        _refreshing = false;
 
-    auto const title = vulkui_next(&page, vulkui_dp(ui, 44));
-    vulkui_label(ui, VULKUI_TITLE_MEDIUM, title, VULKUI_LEFT, theme.on_background, "Attach to a process", false);
-    if (vulkui_icon_button(ui,
-                           IdRefresh,
-                           {title.x + title.w - icon, title.y + (title.h - icon) / 2, icon, icon},
-                           VULKUI_ICON_REFRESH,
-                           VULKUI_NORMAL,
-                           !state.busy))
-        _target.refresh();
+    VulkUIItem refresh{};
+    refresh.label = "Refresh";
+    refresh.icon = VULKUI_ICON_REFRESH;
+    refresh.disabled = state.busy;
+    VulkUIPage look{};
+    look.title = "Sonne";
+    look.actions = &refresh;
+    look.n = 1;
 
-    auto search = vulkui_next(&page, vulkui_dp(ui, VULKUI_TEXT_FIELD_HEIGHT));
-    if (_search[0])
-    {
-        search.w -= icon + vulkui_dp(ui, 4);
-        if (vulkui_icon_button(ui,
-                               IdClear,
-                               {title.x + title.w - icon, search.y + (search.h - icon) / 2, icon, icon},
-                               VULKUI_ICON_CLOSE,
-                               VULKUI_NORMAL,
-                               true))
-        {
-            _search[0] = 0;
-            vulkui_animate(ui);
-        }
-    }
-    vulkui_search(ui, IdSearch, search, _search, sizeof _search, "Search");
-
-    auto const progress = vulkui_next(&page, vulkui_dp(ui, 4));
-    if (state.busy)
-        vulkui_progress(ui, IdBusy, progress, -1);
-
-    VulkUIRect const rest{area.x, page.y, area.w, std::max(0.0f, area.y + area.h - page.y)};
+    auto page = vulkui_page_begin(ui, IdPage, &look);
+    page.gap = vulkui_dp(ui, 8);
+    float refreshY = page.y;
     if (state.listed)
-        drawApps(ui, rest, state);
+    {
+        vulkui_search(ui, IdSearch, vulkui_next(&page, vulkui_dp(ui, 44)), _search, sizeof _search, "Search");
+        refreshY = page.y;
+        page.y += vulkui_spring(ui, IdPull, 1, _refreshing ? vulkui_dp(ui, RefreshDp) : 0, VULKUI_SPRING_FLAT);
+        drawApps(ui, &page, state);
+    }
     else
-        drawNoApps(ui, rest, state);
+    {
+        drawNoApps(ui, &page, state);
+    }
+    page.y += frame->inset_keyboard;
+    bool ask = vulkui_page_end(ui, IdPage, &page, &look) == 0;
+    if (state.listed)
+        ask |= vulkui_pull_to_refresh(ui, IdPull, {0, refreshY, frame->width, frame->height - refreshY}, IdPage, &_refreshing);
+    if (ask && !state.busy)
+    {
+        _refreshing = true;
+        _target.refresh();
+        vulkui_animate(ui);
+    }
 
+    auto area = vulkui_page_area(ui, false);
+    area.h = std::min(area.h, frame->height - frame->inset_keyboard);
     if (!_message.empty() && vulkui_message(ui, IdMessage, area, _message.c_str(), nullptr) != VULKUI_WAITING)
         _message.clear();
     // it ends in another thread
@@ -111,88 +137,182 @@ bool Screen::draw(VulkUI *ui)
     return attached;
 }
 
-void Screen::drawApps(VulkUI *ui, VulkUIRect area, Target::State const &state)
+void Screen::drawApps(VulkUI *ui, VulkUIColumn *page, Target::State const &state)
 {
-    float const gap = vulkui_dp(ui, 16);
-    auto list = vulkui_scroll_begin(ui, IdList, {area.x + gap, area.y, area.w - 2 * gap, area.h}, vulkui_dp(ui, 2));
-
-    std::vector<RunningApp const *> found;
+    std::vector<std::string> packages;
     for (auto const &app : state.apps)
-        if (matches(app.name, _search))
-            found.push_back(&app);
-    if (found.empty())
-        vulkui_label(ui,
-                     VULKUI_BODY_MEDIUM,
-                     vulkui_next(&list, vulkui_dp(ui, 48)),
-                     VULKUI_CENTER,
-                     vulkui_theme(ui)->on_surface_variant,
-                     _search[0] ? "No process has this name" : "No app is running",
-                     false);
+        packages.push_back(packageOf(app.name));
+    _apps.load(packages);
+    if (_apps.loading())
+        vulkui_animate_after(ui, 0.05f);
 
-    for (std::size_t i = 0; i < found.size(); ++i)
+    std::array<std::vector<RunningApp const *>, 3> found; // by kind
+    for (auto const &app : state.apps)
     {
-        auto const &app = *found[i];
-        auto const pid = std::to_string(app.pid);
-        auto const id = IdApps + static_cast<VulkUIID>(app.pid);
-        auto const &theme = *vulkui_theme(ui);
-        auto const place = vulkui_next(&list, vulkui_dp(ui, 38));
-        bool const isAttached = app == state.attached;
-        bool const clicked = vulkui_clicked(ui, id, place) && !state.busy;
-        vulkui_draw_rect(ui,
-                         place,
-                         vulkui_dp(ui, 8),
-                         isAttached               ? theme.secondary_container
-                         : vulkui_is_held(ui, id) ? theme.surface_container_highest
-                                                  : theme.surface_container);
-        float const pad = vulkui_dp(ui, 12);
-        float const pidWidth = vulkui_dp(ui, 48);
-        vulkui_label(ui,
-                     VULKUI_BODY_MEDIUM,
-                     {place.x + pad, place.y, place.w - 2 * pad - pidWidth, place.h},
-                     VULKUI_LEFT,
-                     isAttached ? theme.on_secondary_container : theme.on_surface,
-                     app.name.c_str(),
-                     false);
-        vulkui_label(ui,
-                     VULKUI_LABEL_SMALL,
-                     {place.x + place.w - pad - pidWidth, place.y, pidWidth, place.h},
-                     VULKUI_RIGHT,
-                     theme.on_surface_variant,
-                     pid.c_str(),
-                     false);
-        if (clicked)
-        {
-            _attaching = true;
-            _message.clear();
-            _target.attach(app);
-            vulkui_animate(ui);
-        }
+        auto const *info = _apps.info(packageOf(app.name));
+        if (!info)
+            return; // soon; without it the list would jump
+        if (matches(app.name, _search) || matches(info->label, _search))
+            found[static_cast<std::size_t>(info->kind)].push_back(&app);
     }
-    vulkui_scroll_end(ui, IdList, &list);
+    auto const &[games, apps, background] = found;
 
-    float const bar = vulkui_dp(ui, 8);
-    vulkui_scrollbar(ui, IdListBar, {area.x + area.w - bar, area.y, bar, area.h}, IdList);
+    auto const &theme = *vulkui_theme(ui);
+    if (games.empty() && apps.empty() && background.empty())
+        vulkui_label(ui,
+                     VULKUI_GLASS_BODY,
+                     vulkui_next(page, vulkui_dp(ui, 120)),
+                     VULKUI_CENTER,
+                     theme.on_surface_variant,
+                     _search[0] ? "No results" : "No app is running",
+                     false);
+    if (!games.empty())
+    {
+        drawHeader(ui, page, "Games");
+        drawGroup(ui, page, games, state);
+    }
+    if (!apps.empty())
+    {
+        drawHeader(ui, page, "Apps");
+        drawGroup(ui, page, apps, state);
+    }
+    if (!background.empty())
+    {
+        // there may be many of them, and what is searched has to be seen
+        bool const canHide = !_search[0] && (!games.empty() || !apps.empty());
+        auto const title = "Background (" + std::to_string(background.size()) + ")";
+        auto const place = drawHeader(ui, page, title.c_str());
+        if (canHide)
+        {
+            float const size = vulkui_dp(ui, 24);
+            vulkui_icon(ui,
+                        _showBackground ? VULKUI_ICON_EXPAND_LESS : VULKUI_ICON_EXPAND_MORE,
+                        {place.x + place.w - size, place.y + (place.h - size) / 2, size, size},
+                        theme.primary);
+            float const more = vulkui_dp(ui, 8); // for the finger
+            if (vulkui_clicked(ui, IdBackground, {place.x, place.y - more, place.w, place.h + 2 * more}))
+            {
+                _showBackground = !_showBackground;
+                vulkui_animate(ui);
+            }
+        }
+        if (_showBackground || !canHide)
+            drawGroup(ui, page, background, state);
+    }
 }
 
-void Screen::drawNoApps(VulkUI *ui, VulkUIRect area, Target::State const &state)
+void Screen::drawGroup(VulkUI *ui, VulkUIColumn *page, std::vector<RunningApp const *> const &apps, Target::State const &state)
+{
+    float const row = vulkui_dp(ui, RowDp);
+    auto const group = vulkui_next(page, row * static_cast<float>(apps.size()));
+    drawCard(ui, group, true, true, vulkui_theme(ui)->surface_container);
+    for (std::size_t i = 0; i < apps.size(); ++i)
+    {
+        VulkUIRect const place{group.x, group.y + row * static_cast<float>(i), group.w, row};
+        if (place.y + row >= 0 && place.y <= vulkui_current_frame(ui)->height)
+            drawApp(ui, place, i == 0, i + 1 == apps.size(), *apps[i], state);
+    }
+}
+
+void Screen::drawApp(VulkUI *ui, VulkUIRect place, bool isFirst, bool isLast, RunningApp const &app, Target::State const &state)
 {
     auto const &theme = *vulkui_theme(ui);
-    float const gap = vulkui_dp(ui, 24);
-    VulkUIColumn page{area.x + gap, area.y + area.h * 0.25f, area.w - 2 * gap, vulkui_dp(ui, 12)};
-    auto const line = [&](VulkUIFont font, VulkUIColor color, char const *text)
+    auto const id = IdApps + static_cast<VulkUIID>(app.pid);
+    auto const package = packageOf(app.name);
+    auto const &label = _apps.info(package)->label;
+    auto const pid = std::to_string(app.pid);
+    if (vulkui_clicked(ui, id, place) && !state.busy)
     {
-        vulkui_label(ui, font, vulkui_next(&page, vulkui_dp(ui, 24)), VULKUI_CENTER, color, text, false);
-    };
+        _attaching = true;
+        _message.clear();
+        _target.attach(app);
+        vulkui_animate(ui);
+    }
+    if (vulkui_is_held(ui, id))
+        drawCard(ui, place, isFirst, isLast, theme.surface_container_highest);
 
-    if (state.busy || !state.messages)
+    float const side = vulkui_dp(ui, SideDp);
+    float const icon = vulkui_dp(ui, IconDp);
+    drawIcon(ui, {place.x + side, place.y + (place.h - icon) / 2, icon, icon}, package);
+
+    float const mark = vulkui_dp(ui, 22);
+    VulkUIRect const end{place.x + place.w - side - mark, place.y + (place.h - mark) / 2, mark, mark};
+    if (app == state.attached)
+        vulkui_icon(ui, VULKUI_ICON_CHECK, end, theme.primary);
+    else
+        vulkui_icon(ui, VULKUI_ICON_CHEVRON_RIGHT, end, theme.outline);
+
+    float const x = place.x + side + icon + vulkui_dp(ui, 13);
+    float const width = end.x - vulkui_dp(ui, 8) - x;
+    float const inset = vulkui_dp(ui, 10);
+    float const middle = place.h * 0.54f;
+    vulkui_label(ui,
+                 VULKUI_GLASS_BODY,
+                 {x, place.y + inset, width, middle - inset},
+                 VULKUI_LEFT,
+                 theme.on_surface,
+                 label.empty() ? app.name.c_str() : label.c_str(),
+                 false);
+    vulkui_label(ui,
+                 VULKUI_GLASS_FOOTNOTE,
+                 {x, place.y + middle, width, place.h - middle - inset},
+                 VULKUI_LEFT,
+                 theme.on_surface_variant,
+                 (label.empty() ? "PID " + pid : app.name + " \u00B7 " + pid).c_str(),
+                 false);
+    if (!isLast)
     {
-        line(VULKUI_BODY_LARGE, theme.on_surface_variant, "Waiting for root...");
+        float const thin = std::max(1.0f, std::round(vulkui_dp_exact(ui, 0.8f)));
+        vulkui_draw_rect(ui, {x, place.y + place.h - thin, place.x + place.w - side - x, thin}, 0, theme.outline_variant);
+    }
+}
+
+void Screen::drawIcon(VulkUI *ui, VulkUIRect place, std::string const &package)
+{
+    auto found = _icons.find(package);
+    if (found == _icons.end())
+        if (auto const *pixels = _apps.icon(package))
+            found = _icons.emplace(package, pixels->empty() ? 0 : vulkui_image_create(ui, pixels->data(), AppSource::IconSize, AppSource::IconSize)).first;
+    if (found != _icons.end() && found->second)
+    {
+        vulkui_draw_image(ui, found->second, place, 0); // it already has the shape of the phone
         return;
     }
-    line(VULKUI_TITLE_MEDIUM, theme.on_background, "Could not list the processes");
-    line(VULKUI_BODY_MEDIUM, theme.on_surface_variant, "Allow root for Sonne and try again");
-    line(VULKUI_BODY_SMALL, theme.error, state.message.c_str());
-    if (vulkui_button(ui, IdRetry, vulkui_next(&page, vulkui_dp(ui, 48)), "Try again", VULKUI_PRIMARY, true))
+    auto const &theme = *vulkui_theme(ui);
+    float const size = place.w * 0.6f;
+    float const radius = place.w * 0.23f;
+    float const radii[]{radius, radius, radius, radius};
+    vulkui_draw_smooth(ui, place, radii, theme.surface_container_highest, theme.surface_container_highest);
+    vulkui_icon(ui, VULKUI_ICON_PACKAGE_2, {place.x + (place.w - size) / 2, place.y + (place.h - size) / 2, size, size}, theme.on_surface_variant);
+}
+
+void Screen::drawNoApps(VulkUI *ui, VulkUIColumn *page, Target::State const &state)
+{
+    auto const &theme = *vulkui_theme(ui);
+    auto const line = [&](VulkUIFont font, float height, VulkUIColor color, char const *text, bool bold = false)
+    {
+        vulkui_label(ui, font, vulkui_next(page, vulkui_dp(ui, height)), VULKUI_CENTER, color, text, bold);
+    };
+    bool const waiting = state.busy || !state.messages;
+
+    page->y += vulkui_current_frame(ui)->height * 0.14f;
+    auto const top = vulkui_next(page, vulkui_dp(ui, 64));
+    if (waiting)
+    {
+        float const size = vulkui_dp(ui, 36);
+        vulkui_spinner(ui, IdBusy, {top.x + (top.w - size) / 2, top.y + (top.h - size) / 2, size, size});
+        line(VULKUI_GLASS_TITLE_2, 32, theme.on_background, "Waiting for Root", true);
+        line(VULKUI_GLASS_SUBHEADLINE, 22, theme.on_surface_variant, "Allow it if the phone asks.");
+        return;
+    }
+    vulkui_icon(ui, VULKUI_ICON_LOCK | VULKUI_ICON_FILLED, top, theme.on_surface_variant);
+    line(VULKUI_GLASS_TITLE_2, 32, theme.on_background, "Sonne Needs Root", true);
+    line(VULKUI_GLASS_SUBHEADLINE, 22, theme.on_surface_variant, "Allow it in Magisk or KernelSU and try again.");
+    line(VULKUI_GLASS_FOOTNOTE, 20, theme.error, state.message.c_str());
+    page->y += vulkui_dp(ui, 12);
+    float const width = std::min(page->w, vulkui_dp(ui, 220));
+    auto const button = vulkui_next(page, vulkui_dp(ui, 50));
+    if (vulkui_button(ui, IdRetry, {button.x + (button.w - width) / 2, button.y, width, button.h}, "Try Again", VULKUI_PRIMARY, true))
         _target.refresh();
 }
 

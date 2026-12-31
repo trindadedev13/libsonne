@@ -21,7 +21,8 @@ find_library(android-lib android REQUIRED)
 
 add_library(sonneapp
     SHARED
-    src/Launch.cpp
+    src/AndroidApps.cpp
+    src/Apps.cpp
     src/Main.cpp
     src/Screen.cpp
     src/Target.cpp
