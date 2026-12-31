@@ -116,11 +116,9 @@ void drawScanner(ILogger &logger, Process &process)
     }
     char const *kindLabels[] = {Str::KindSigned, Str::KindUnsigned, Str::KindFloat};
     ImGui::SetNextItemWidth(-1.0f);
-    ImGui::BeginDisabled(hasResults);
     ImGui::Combo(Str::LabelInterpretation, &kind, kindLabels, 3);
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::Combo(Str::LabelSize, &sizeIndex, Str::SizeNames.data(), static_cast<int>(Str::SizeNames.size()));
-    ImGui::EndDisabled();
 
     auto const size = Scanner::Sizes[static_cast<std::size_t>(sizeIndex)];
     Scanner::Pattern pattern{};
@@ -322,7 +320,8 @@ bool processInputEvent(AInputEvent *event)
             action == AMOTION_EVENT_ACTION_UP ? 2 : 3);
 
     default:
-        return io.WantCaptureMouse;
+        // another finger: goes to whoever has the first one
+        return shouldConsumeTouch(0.0f, 0.0f, 1);
     }
 }
 

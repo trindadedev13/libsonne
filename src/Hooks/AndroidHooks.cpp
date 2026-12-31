@@ -8,6 +8,7 @@
 #include "Hooks.hpp"
 #include "Overlay.hpp"
 #include "Logger.hpp"
+#include "MotionAction.hpp"
 #include "Process.hpp"
 
 /**
@@ -35,7 +36,19 @@ _Hidden void sonneAfterConsume(AInputEvent **event)
         return;
 
     // pass to the overlay
-    Sonne::Overlay::processInputEvent(ev);
+    if (!Sonne::Overlay::processInputEvent(ev) ||
+        AInputEvent_getType(ev) != AINPUT_EVENT_TYPE_MOTION)
+        return;
+
+    // It was for the overlay, not for the game. The event can not disappear: the system waits for
+    // it to be finished, or the app is "not responding". So the game gets a cancelled gesture.
+    if (!Sonne::setMotionAction(ev, AMOTION_EVENT_ACTION_CANCEL))
+    {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true))
+            Sonne::getGlobalLogger().e("could not find the action of MotionEvent: the touches on "
+                                       "the overlay also reach the game");
+    }
 }
 
 // implemented in SamsungAndroidInputHook.s

@@ -135,7 +135,10 @@ struct Shared
     float x = 0;
     float y = 0;
 
-    // the finger that started on the panel, or -1
+    // The gesture started on the panel: until its end the game gets nothing of it, not even from
+    // the other fingers.
+    bool claimed = false;
+    // the finger that started it, or -1 if it was already lifted
     int finger = -1;
     bool dragging = false;
     float grabX = 0;
@@ -604,11 +607,13 @@ bool processInputEvent(AInputEvent *event)
     if (action == AMOTION_EVENT_ACTION_DOWN)
     {
         s.finger = -1;
+        s.claimed = false;
         touch.x = AMotionEvent_getX(event, 0) - s.x;
         touch.y = AMotionEvent_getY(event, 0) - s.y;
         if (touch.x < 0 || touch.y < 0 || touch.x >= s.shown.width || touch.y >= s.shown.height)
             return false;
 
+        s.claimed = true;
         s.finger = AMotionEvent_getPointerId(event, 0);
         s.dragging = touch.y < ScannerPanel::HeaderDp * density();
         s.grabX = touch.x;
@@ -621,8 +626,11 @@ bool processInputEvent(AInputEvent *event)
         return true;
     }
 
-    if (s.finger < 0)
-        return false;
+    bool const claimed = s.claimed;
+    if (action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_CANCEL)
+        s.claimed = false;
+    if (!claimed || s.finger < 0)
+        return claimed;
 
     auto const pointer = findPointer(event, s.finger);
     if (action == AMOTION_EVENT_ACTION_MOVE && pointer)

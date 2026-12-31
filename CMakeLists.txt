@@ -70,6 +70,7 @@ add_library(sonne
     src/Hooks.cpp
     src/Hooks/EGLHooks.cpp
     src/Hooks/AndroidHooks.cpp
+    src/Hooks/MotionAction.cpp
     src/Hooks/SamsungAndroidInputHook.s
 
     src/Games/ProceduralMap/Seed.cpp)

@@ -231,13 +231,12 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
         }
     }
 
-    // as in the ImGui one, they are the ones of the results while there are any
     caption(ui, page, Str::LabelInterpretation);
     char const *const kinds[] = {Str::KindSignedShort, Str::KindUnsignedShort, Str::KindFloatShort};
-    choose(ui, IdKind, vulkui_next(&page, buttonHeight), kinds, 3, _kind, idle && !hasResults);
+    choose(ui, IdKind, vulkui_next(&page, buttonHeight), kinds, 3, _kind, idle);
     caption(ui, page, Str::LabelSizeBytes);
     char const *const sizes[] = {"1", "2", "4", "8"};
-    choose(ui, IdSize, vulkui_next(&page, buttonHeight), sizes, 4, _size, idle && !hasResults);
+    choose(ui, IdSize, vulkui_next(&page, buttonHeight), sizes, 4, _size, idle);
 
     auto const size = Scanner::Sizes[static_cast<std::size_t>(_size)];
     Scanner::Pattern pattern{};
