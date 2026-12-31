@@ -2,7 +2,6 @@
 
 #include <functional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "Process.hpp"
@@ -34,10 +33,8 @@ struct PointerScan
     // Goes back from the address: looks in all the memory for what points a bit before it, then for
     // what points a bit before that, until something is inside of a library. The shortest paths are
     // the first ones. Many of them are only true by chance, until the game runs again.
-    // ignored: parts of the memory where there are addresses of the scanner, from and to.
     static std::vector<PointerPath> run(Process &,
                                         Addr address,
-                                        std::vector<std::pair<Addr, Addr>> const &ignored,
                                         Progress const &);
 };
 

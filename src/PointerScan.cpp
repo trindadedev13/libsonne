@@ -18,28 +18,10 @@ constexpr std::size_t MaxLinks = 8;      // of a pointer: an object may have mor
 constexpr std::size_t MaxPerPointer = 32; // paths that start at the same place
 constexpr std::uint64_t TagMask = 0x00FF'FFFF'FFFF'FFFF; // see Scanner::addressOf()
 
-// In the memory of this process an address that is kept here would be one more pointer. This is not
-// where it points, and keeps the order.
-struct Hidden
-{
-    std::uint64_t bits = 0;
-
-    Hidden() = default;
-    explicit Hidden(Addr address)
-        : bits{static_cast<std::uint64_t>(address) << 4}
-    {
-    }
-    Addr get() const
-    {
-        return static_cast<Addr>(bits >> 4);
-    }
-    auto operator<=>(Hidden const &) const = default;
-};
-
 struct Hit
 {
-    Hidden at;
-    Hidden value;    // where it points
+    Addr at;
+    Addr value; // where it points
     Addr offset = 0; // from there to the nearest one of the level before
 };
 
@@ -51,7 +33,7 @@ struct Link
 
 struct Node
 {
-    Hidden at;
+    Addr at;
     std::uint32_t first = 0; // of the links
     std::uint32_t count = 0;
 };
@@ -89,9 +71,8 @@ bool mayHavePointers(Region const &region)
 class Search
 {
 public:
-    Search(Process &process, Addr address, std::vector<std::pair<Addr, Addr>> const &ignored, PointerScan::Progress const &progress)
+    Search(Process &process, Addr address, PointerScan::Progress const &progress)
         : _process{process},
-          _ignored{ignored},
           _progress{progress},
           _libraries{process.libraries()},
           _regions{process.regions()}
@@ -103,16 +84,16 @@ public:
             _width = 4;
         std::erase_if(_regions, [](Region const &r)
                       { return !mayHavePointers(r); });
-        _nodes.push_back({Hidden{address}});
-        _seen.insert(Hidden{address}.bits);
+        _nodes.push_back({address});
+        _seen.insert(address);
     }
 
     std::vector<PointerPath> run()
     {
-        if (auto const *library = libraryOf(_nodes[0].at.get()))
+        if (auto const *library = libraryOf(_nodes[0].at))
         {
             // nothing to follow
-            add(*library, _nodes[0].at.get(), {});
+            add(*library, _nodes[0].at, {});
             return std::move(_paths);
         }
 
@@ -151,7 +132,7 @@ private:
         Pages pages;
         for (auto i = first; i < last; ++i)
         {
-            auto const at = _nodes[i].at.get();
+            auto const at = _nodes[i].at;
             pages.add(at - std::min(at, PointerScan::MaxOffset), at);
         }
 
@@ -176,7 +157,6 @@ private:
     template <typename T>
     void check(Addr start, std::vector<std::uint8_t> const &chunk, std::size_t size, Pages const &pages, std::size_t first, std::size_t last)
     {
-        auto const own = reinterpret_cast<Addr>(chunk.data());
         for (std::size_t i = 0; i + sizeof(T) <= size; i += sizeof(T))
         {
             T bits;
@@ -185,19 +165,14 @@ private:
             if (!value || !pages.mayHave(value))
                 continue;
             auto const near = lowerBound(first, last, value);
-            if (near == last || _nodes[near].at.get() - value > PointerScan::MaxOffset)
+            if (near == last || _nodes[near].at - value > PointerScan::MaxOffset)
                 continue;
 
             auto const at = start + i;
-            if (_process.isSelf() && at >= own && at < own + chunk.size())
-                continue;
-            if (std::ranges::any_of(_ignored, [&](auto const &part)
-                                    { return at >= part.first && at < part.second; }))
-                continue;
-            Hit const hit{Hidden{at}, Hidden{value}, _nodes[near].at.get() - value};
+            Hit const hit{at, value, _nodes[near].at - value};
             if (libraryOf(at))
                 _starts.push_back(hit);
-            else if (!_seen.contains(hit.at.bits))
+            else if (!_seen.contains(hit.at))
                 _hits.push_back(hit);
         }
         if (_hits.size() > 2 * MaxNodes)
@@ -219,8 +194,8 @@ private:
         return static_cast<std::size_t>(
             std::lower_bound(begin + static_cast<std::ptrdiff_t>(first),
                              begin + static_cast<std::ptrdiff_t>(last),
-                             Hidden{value},
-                             [](Node const &node, Hidden const &v)
+                             value,
+                             [](Node const &node, Addr v)
                              { return node.at < v; }) -
             begin);
     }
@@ -235,11 +210,11 @@ private:
                 break;
             std::size_t left = MaxPerPointer;
             std::vector<Addr> pointers;
-            auto const value = start.value.get();
-            for (auto i = lowerBound(first, last, value); i < last && left && _nodes[i].at.get() - value <= PointerScan::MaxOffset; ++i)
+            auto const value = start.value;
+            for (auto i = lowerBound(first, last, value); i < last && left && _nodes[i].at - value <= PointerScan::MaxOffset; ++i)
             {
-                pointers.assign(1, _nodes[i].at.get() - value);
-                follow(start.at.get(), i, pointers, left);
+                pointers.assign(1, _nodes[i].at - value);
+                follow(start.at, i, pointers, left);
             }
         }
 
@@ -247,12 +222,12 @@ private:
         for (auto const &hit : _hits)
         {
             Node node{hit.at, static_cast<std::uint32_t>(_links.size()), 0};
-            auto const value = hit.value.get();
+            auto const value = hit.value;
             for (auto i = lowerBound(first, last, value);
-                 i < last && node.count < MaxLinks && _nodes[i].at.get() - value <= PointerScan::MaxOffset;
+                 i < last && node.count < MaxLinks && _nodes[i].at - value <= PointerScan::MaxOffset;
                  ++i, ++node.count)
-                _links.push_back({static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(_nodes[i].at.get() - value)});
-            _seen.insert(hit.at.bits);
+                _links.push_back({static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(_nodes[i].at - value)});
+            _seen.insert(hit.at);
             _nodes.push_back(node);
         }
     }
@@ -282,7 +257,6 @@ private:
     }
 
     Process &_process;
-    std::vector<std::pair<Addr, Addr>> const &_ignored;
     PointerScan::Progress const &_progress;
     std::vector<Library> _libraries; // by their base
     std::vector<Region> _regions;
@@ -291,7 +265,7 @@ private:
     int _level = 0;
     std::vector<Node> _nodes; // the first one is the address; each level is after the one before
     std::vector<Link> _links;
-    std::unordered_set<std::uint64_t> _seen;
+    std::unordered_set<Addr> _seen;
     std::vector<Hit> _hits;   // of this level
     std::vector<Hit> _starts; // the same, in a library
     std::vector<PointerPath> _paths;
@@ -301,10 +275,9 @@ private:
 
 std::vector<PointerPath> PointerScan::run(Process &process,
                                           Addr address,
-                                          std::vector<std::pair<Addr, Addr>> const &ignored,
                                           Progress const &progress)
 {
-    auto paths = Search{process, address, ignored, progress}.run();
+    auto paths = Search{process, address, progress}.run();
     std::ranges::stable_sort(paths, [](PointerPath const &a, PointerPath const &b)
                              {
                                  if (a.pointers.size() != b.pointers.size())

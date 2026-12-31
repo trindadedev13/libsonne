@@ -1,7 +1,6 @@
 #pragma once
 
 #include <android/log.h>
-#include <fstream>
 #include <ios>
 #include <mutex>
 #include <ostream>
@@ -9,8 +8,6 @@
 #include <string>
 #include <unistd.h>
 #include <utility>
-
-#include "Config.hpp"
 
 namespace Sonne
 {
@@ -121,84 +118,5 @@ struct AndroidLogStream : public std::ostream
 private:
     AndroidLogStreamBuf _buf;
 };
-
-/**** BEGIN: TEE */
-struct TeeStreamBuf : public std::streambuf
-{
-    TeeStreamBuf(std::streambuf *a, std::streambuf *b)
-        : _a(a),
-          _b(b)
-    {
-    }
-
-protected:
-    int_type overflow(int_type c) override
-    {
-        if (traits_type::eq_int_type(c, traits_type::eof()))
-            return traits_type::not_eof(c);
-        char ch = traits_type::to_char_type(c);
-        _a->sputc(ch);           // arquivo: ignora falha
-        auto cb = _b->sputc(ch); // logcat: decide o resultado
-        return traits_type::eq_int_type(cb, traits_type::eof()) ? traits_type::eof() : c;
-    }
-
-    std::streamsize xsputn(const char *s, std::streamsize n) override
-    {
-        _a->sputn(s, n);
-        return _b->sputn(s, n);
-    }
-
-    int sync() override
-    {
-        _a->pubsync();
-        return _b->pubsync();
-    }
-
-private:
-    std::streambuf *_a;
-    std::streambuf *_b;
-};
-
-struct TeeLogStream : public std::ostream
-{
-    TeeLogStream(std::string const &path, std::string const &tag, int prio = ANDROID_LOG_INFO)
-        : std::ostream(nullptr),
-          _path{path},
-          _file{path, std::ios::out | std::ios::app},
-          _android{tag, prio},
-          _tee{_file.rdbuf(), &_android}
-    {
-        rdbuf(&_tee);
-    }
-
-    bool inline fileOpen(void) const
-    {
-        return _file.is_open();
-    }
-
-    bool clearFile(void)
-    {
-        if (!fileOpen())
-            return false;
-        _file.flush();
-        return truncate(_path.c_str(), 0) == 0;
-    }
-
-private:
-    std::string _path;
-    std::ofstream _file;
-    AndroidLogStreamBuf _android;
-    TeeStreamBuf _tee;
-};
-
-// The app instance of logger
-// only use it where you can't pass Logger through arguments
-// otherwise use arguments
-static ILogger &getGlobalLogger(void)
-{
-    static TeeLogStream teeLogStream{"/data/local/tmp/" + Config::targetName + ".log", Config::targetName};
-    static ILogger logger{teeLogStream, Config::targetName, true};
-    return logger;
-}
 
 } // namespace Sonne

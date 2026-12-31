@@ -10,7 +10,7 @@
 #include "Process.hpp"
 
 /**
- * The memory scanner behind the overlay, without any UI.
+ * The memory scanner without any UI.
  * Every function can be called from any thread.
  */
 namespace Sonne::Scanner

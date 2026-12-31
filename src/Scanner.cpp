@@ -536,29 +536,16 @@ void startPointerScan(Process &process, Entry const &entry)
     std::thread([&process, entry]
                 {
                     auto const address = addressOf(process, entry);
-                    std::vector<std::pair<Addr, Addr>> own;
                     {
                         std::lock_guard lock{g_dataMutex};
                         g_found.clear();
-                        // what is kept here also has the address
-                        auto const ignore = [&](auto const &list)
-                        {
-                            auto const start = reinterpret_cast<Addr>(list.data());
-                            own.emplace_back(start, start + list.capacity() * sizeof list[0]);
-                        };
-                        if (process.isSelf())
-                        {
-                            ignore(g_results);
-                            ignore(g_saved);
-                            ignore(g_frozen);
-                        }
                     }
 
                     int shown = 0;
                     std::size_t shownCount = 0;
                     std::vector<PointerPath> paths;
                     if (address)
-                        paths = PointerScan::run(process, address, own, [&](int level, std::size_t count)
+                        paths = PointerScan::run(process, address, [&](int level, std::size_t count)
                                                  {
                                                      if (level != shown || count != shownCount)
                                                          setStatus(std::format("Level {} of {}: {} found", level, PointerScan::MaxLevels, count));
