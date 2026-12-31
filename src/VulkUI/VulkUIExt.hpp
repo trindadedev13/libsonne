@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vulkui/vulkui.h>
+#include <vulkui/adaptive.h>
 
 /**
  * What VulkUI does not have. As its adaptive widgets, these have the look that vulkui_adaptive()
@@ -8,6 +8,9 @@
  */
 namespace Sonne::VulkUIExt
 {
+
+// The look of everything here, in the app and over a game. Call it in each frame, before the rest.
+void useLook(VulkUI *, VulkUIAppearance);
 
 enum class Look
 {

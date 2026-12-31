@@ -19,7 +19,6 @@ using namespace Sonne;
 namespace
 {
 
-constexpr uint32_t ThemeColor = 0xFF2193F3; // the one of the overlay
 constexpr float BubbleDp = 44.0f;
 constexpr float AlivePeriod = 1.0f; // seconds
 
@@ -85,13 +84,6 @@ void shareKeypad(VulkUIApp *app, int &revision)
 // It changes each time that a process is chosen: then the panel opens, if it was a bubble.
 std::atomic<int> g_chosen{0};
 
-void setTheme(VulkUI *ui)
-{
-    VulkUIAdaptive look{.look = VULKUI_LOOK_GLASS};
-    look.accent = ThemeColor;
-    vulkui_adaptive(ui, &look);
-}
-
 // The keypad of the panel that floats.
 int runKeypad(VulkUIApp *app, void *)
 {
@@ -107,7 +99,7 @@ int runKeypad(VulkUIApp *app, void *)
     while (vulkui_next_frame(app))
     {
         auto const *frame = vulkui_current_frame(ui);
-        setTheme(ui);
+        VulkUIExt::useLook(ui, VULKUI_FOLLOW_SYSTEM);
         vulkui_window_handle(app, {0, 0, frame->width, vulkui_dp(ui, Keypad::HeaderDp)});
         keypad().draw(ui, {0, 0, frame->width, frame->height});
         if (!keypad().isOpen())
@@ -149,7 +141,7 @@ int runFloating(VulkUIApp *app, void *)
         VulkUIRect const all{0, 0, frame->width, frame->height};
         bool const wasOpen = open;
 
-        setTheme(ui);
+        VulkUIExt::useLook(ui, VULKUI_FOLLOW_SYSTEM);
         if (int const now = g_chosen; now != chosen)
         {
             chosen = now;
@@ -245,7 +237,7 @@ extern "C" int vulkui_main(VulkUIApp *app)
     bool waiting = false; // for the user to allow the window, in the settings
     while (vulkui_next_frame(app))
     {
-        setTheme(ui);
+        VulkUIExt::useLook(ui, VULKUI_FOLLOW_SYSTEM);
         if (screen.draw(ui))
         {
             waiting = !vulkui_window_allowed(app);

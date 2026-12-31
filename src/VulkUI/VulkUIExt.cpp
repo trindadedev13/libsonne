@@ -1,13 +1,14 @@
 #include "VulkUIExt.hpp"
 
 #include <algorithm>
-#include <vulkui/adaptive.h>
 
 namespace Sonne::VulkUIExt
 {
 
 namespace
 {
+
+constexpr uint32_t AccentColor = 0x2193F3;
 
 // The icon and the label, in the middle.
 void contents(VulkUI *ui, VulkUIRect place, Button const &button, VulkUIFont font, bool bold, VulkUIColor color)
@@ -108,6 +109,15 @@ void drawGlass(VulkUI *ui, VulkUIID id, VulkUIRect place, Button const &button, 
 }
 
 } // namespace
+
+void useLook(VulkUI *ui, VulkUIAppearance appearance)
+{
+    VulkUIAdaptive look{};
+    look.look = VULKUI_LOOK_GLASS;
+    look.appearance = appearance;
+    look.accent = AccentColor;
+    vulkui_adaptive(ui, &look);
+}
 
 bool button(VulkUI *ui, VulkUIID id, VulkUIRect place, Button const &button)
 {

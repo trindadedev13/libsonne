@@ -45,6 +45,7 @@
 #include "Keypad.hpp"
 #include "ScannerPanel.hpp"
 #include "Strings.hpp"
+#include "VulkUIExt.hpp"
 
 namespace Sonne::Overlay
 {
@@ -53,7 +54,6 @@ namespace
 {
 
 constexpr int MaxFailures = 3;
-constexpr uint32_t ThemeColor = 0xFFB300; // Sonne: sun
 // the one on the screen, the pending one and the one that is being acquired
 constexpr int MaxImages = 3;
 
@@ -396,10 +396,7 @@ private:
                          .count();
         frame.touch = touch;
         vulkui_begin(_ui.get(), &frame);
-        VulkUIAdaptive look{};
-        look.appearance = VULKUI_ALWAYS_DARK;
-        look.accent = ThemeColor;
-        vulkui_adaptive(_ui.get(), &look);
+        VulkUIExt::useLook(_ui.get(), VULKUI_ALWAYS_DARK);
         _draw(_ui.get());
         vulkui_end(_ui.get());
         _wait = vulkui_wait(_ui.get());
