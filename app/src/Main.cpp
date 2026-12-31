@@ -19,7 +19,7 @@ using namespace Sonne;
 namespace
 {
 
-constexpr uint32_t ThemeColor = 0xFFB300; // the one of the overlay
+constexpr uint32_t ThemeColor = 0xFF2193F3; // the one of the overlay
 constexpr float BubbleDp = 44.0f;
 constexpr float AlivePeriod = 1.0f; // seconds
 
@@ -87,7 +87,7 @@ std::atomic<int> g_chosen{0};
 
 void setTheme(VulkUI *ui)
 {
-    VulkUIAdaptive look{};
+    VulkUIAdaptive look{.look = VULKUI_LOOK_GLASS};
     look.accent = ThemeColor;
     vulkui_adaptive(ui, &look);
 }
