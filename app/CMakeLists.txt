@@ -17,9 +17,11 @@ set(_TARGET_NAME sonne)
 configure_file(../Config.hpp.in ${CMAKE_BINARY_DIR}/Config.hpp)
 
 find_library(log-lib log REQUIRED)
+find_library(android-lib android REQUIRED)
 
 add_library(sonneapp
     SHARED
+    src/Launch.cpp
     src/Main.cpp
     src/Screen.cpp
     src/Target.cpp
@@ -29,7 +31,7 @@ add_library(sonneapp
     ../src/VulkUI/Keypad.cpp
     ../src/VulkUI/ScannerPanel.cpp)
 target_include_directories(sonneapp PRIVATE ../include ../src ${CMAKE_BINARY_DIR})
-target_link_libraries(sonneapp PRIVATE vulkui::app vulkui::md3 ${log-lib})
+target_link_libraries(sonneapp PRIVATE vulkui::app vulkui::adaptive ${log-lib} ${android-lib})
 
 # a program, but Android only extracts what is called lib*.so
 add_executable(sonnehelper src/Helper.cpp)

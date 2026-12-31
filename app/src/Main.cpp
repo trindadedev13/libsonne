@@ -1,8 +1,10 @@
+#include <atomic>
 #include <dlfcn.h>
 #include <string>
 #include <vulkui/app.h>
-#include <vulkui/md3.h>
+#include <vulkui/adaptive.h>
 
+#include "Launch.hpp"
 #include "Logger.hpp"
 #include "Process.hpp"
 #include "Screen.hpp"
@@ -18,6 +20,7 @@ namespace
 
 constexpr uint32_t ThemeColor = 0xFFB300; // the one of the overlay
 constexpr float BubbleDp = 44.0f;
+constexpr float AlivePeriod = 1.0f; // seconds
 
 // of the windows over the other apps
 enum WindowId : VulkUIID
@@ -76,10 +79,14 @@ void shareKeypad(VulkUIApp *app, int &revision)
     }
 }
 
+// It changes each time that a process is chosen: then the panel opens, if it was a bubble.
+std::atomic<int> g_chosen{0};
+
 void setTheme(VulkUI *ui)
 {
-    auto const theme = vulkui_theme_from_color(vulkui_current_frame(ui)->dark, ThemeColor, VULKUI_TONAL_SPOT);
-    vulkui_set_theme(ui, &theme);
+    VulkUIAdaptive look{};
+    look.accent = ThemeColor;
+    vulkui_adaptive(ui, &look);
 }
 
 // The keypad of the panel that floats.
@@ -119,7 +126,7 @@ VulkUIWindow floating(int (*run)(VulkUIApp *, void *), float x, float y, float w
     return window;
 }
 
-// Over the game: a bubble that opens into the panel.
+// Over the game: the panel, that shrinks into a bubble.
 int runFloating(VulkUIApp *app, void *)
 {
     VulkUIAppConfig config{};
@@ -129,7 +136,9 @@ int runFloating(VulkUIApp *app, void *)
         return 1;
 
     ScannerPanel panel{process(), keypad()};
-    bool open = false;
+    bool open = true;
+    int chosen = g_chosen;
+    double checked = 0; // when
     int revision = 0;
     while (vulkui_next_frame(app))
     {
@@ -138,7 +147,13 @@ int runFloating(VulkUIApp *app, void *)
         bool const wasOpen = open;
 
         setTheme(ui);
-        if (!open)
+        if (int const now = g_chosen; now != chosen)
+        {
+            chosen = now;
+            open = true;
+            vulkui_animate(ui); // it still has the size of the bubble
+        }
+        else if (!open)
         {
             vulkui_window_handle(app, all);
             open = compactButton(ui, IdBubble, vulkui_inset(all, vulkui_dp(ui, 2)), {.icon = VULKUI_ICON_SEARCH, .look = Look::Filled});
@@ -150,7 +165,18 @@ int runFloating(VulkUIApp *app, void *)
             float const side = vulkui_dp(ui, 6);
             float const y = (header - icon) / 2;
             vulkui_window_handle(app, {0, 0, all.w, header});
-            panel.draw(ui);
+
+            auto const state = target().state();
+            if (state.alive)
+            {
+                if (frame->time - checked >= AlivePeriod)
+                {
+                    checked = frame->time;
+                    target().checkAlive();
+                }
+                vulkui_animate_after(ui, AlivePeriod);
+            }
+            panel.draw(ui, state.alive ? state.attached.name.c_str() : "This process has ended");
             if (compactButton(ui, IdClose, {side, y, icon, icon}, {.icon = VULKUI_ICON_CLOSE}))
             {
                 panel.stopTyping();
@@ -183,15 +209,20 @@ int runFloating(VulkUIApp *app, void *)
     return 0;
 }
 
-void openFloating(VulkUIApp *app)
+// Opens the app of the attached process, with the panel over it.
+void openTarget(VulkUIApp *app, Screen &screen)
 {
-    if (!vulkui_window_allowed(app))
+    auto const window = floating(runFloating, PanelX, PanelY, ScannerPanel::WidthDp, ScannerPanel::HeightDp);
+    ++g_chosen;
+    if (!vulkui_window_open(app, WindowPanel, &window))
     {
-        vulkui_window_ask(app);
+        screen.say("Could not open the floating window");
         return;
     }
-    auto const window = floating(runFloating, PanelX, PanelY, BubbleDp, BubbleDp);
-    vulkui_window_open(app, WindowPanel, &window);
+    vulkui_wake_all(app);
+    auto const name = target().state().attached.name;
+    if (!launchApp(static_cast<ANativeActivity *>(vulkui_native_handle(app)), name))
+        screen.say(name + " has no screen to open");
 }
 
 } // namespace
@@ -204,17 +235,35 @@ extern "C" int vulkui_main(VulkUIApp *app)
     if (!ui)
         return 1;
 
-    Screen screen{target(), process(), keypad()};
+    Screen screen{target()};
     if (!target().state().listed)
         target().refresh();
 
-    int revision = 0;
+    bool waiting = false; // for the user to allow the window, in the settings
     while (vulkui_next_frame(app))
     {
         setTheme(ui);
         if (screen.draw(ui))
-            openFloating(app);
-        shareKeypad(app, revision);
+        {
+            waiting = !vulkui_window_allowed(app);
+            if (waiting)
+            {
+                screen.say("Allow Sonne to be over the other apps");
+                vulkui_window_ask(app);
+            }
+            else
+            {
+                openTarget(app, screen);
+            }
+        }
+        else if (waiting)
+        {
+            waiting = !vulkui_window_allowed(app);
+            if (waiting)
+                vulkui_animate_after(ui, 0.5f);
+            else
+                openTarget(app, screen);
+        }
     }
     return 0;
 }

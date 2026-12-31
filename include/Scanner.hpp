@@ -92,6 +92,7 @@ void startRefineScan(Process &, Pattern pattern, std::size_t size);
 void save(Entry const &entry);
 void saveAllResults();
 void removeSaved(Entry const &entry);
+void removeAllSaved();
 // Shows a saved address as another type. If it was frozen, it stays so.
 void changeSaved(Process &, Entry const &before, Entry const &after);
 

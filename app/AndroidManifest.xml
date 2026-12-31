@@ -9,6 +9,13 @@
                 android:required="true" />
         <!-- for the window over the game -->
         <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+        <!-- to open the app of the chosen process -->
+        <queries>
+                <intent>
+                        <action android:name="android.intent.action.MAIN" />
+                        <category android:name="android.intent.category.LAUNCHER" />
+                </intent>
+        </queries>
         <!-- extractNativeLibs: root runs libsonnehelper.so, so it has to be a file -->
         <application
                 android:label="@string/app_name"

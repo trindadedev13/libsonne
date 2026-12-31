@@ -38,12 +38,13 @@
 #include <sys/system_properties.h>
 
 #define VK_USE_PLATFORM_ANDROID_KHR
-#include <vulkui/md3.h>
+#include <vulkui/adaptive.h>
 #include <vulkui/vulkan.h>
 
 #include "GlCompositor.hpp"
 #include "Keypad.hpp"
 #include "ScannerPanel.hpp"
+#include "Strings.hpp"
 
 namespace Sonne::Overlay
 {
@@ -298,8 +299,6 @@ public:
             _logger.e("VulkUI: no usable font in /system/fonts");
             return;
         }
-        auto const theme = vulkui_default_theme(true, ThemeColor);
-        vulkui_set_theme(_ui.get(), &theme);
 
         while (_failures < MaxFailures)
         {
@@ -397,6 +396,10 @@ private:
                          .count();
         frame.touch = touch;
         vulkui_begin(_ui.get(), &frame);
+        VulkUIAdaptive look{};
+        look.appearance = VULKUI_ALWAYS_DARK;
+        look.accent = ThemeColor;
+        vulkui_adaptive(_ui.get(), &look);
         _draw(_ui.get());
         vulkui_end(_ui.get());
         _wait = vulkui_wait(_ui.get());
@@ -630,7 +633,7 @@ private:
            logger,
            [&](VulkUI *ui)
            {
-               panel.draw(ui);
+               panel.draw(ui, Str::WindowTitle);
            }}
             .run();
     }

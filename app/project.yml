@@ -3,7 +3,7 @@ name: sonne
 build-path: .build
 
 android:
-  sdk-api-version: 34
+  sdk-api-version: 33
   sdk-min-api-version: 29
   java-path: src/java
 

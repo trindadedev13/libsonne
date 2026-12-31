@@ -28,16 +28,15 @@ public:
     ScannerPanel(ScannerPanel const &) = delete;
     ScannerPanel &operator=(ScannerPanel const &) = delete;
 
-    // Between vulkui_begin() and vulkui_end(). A panel with a title, in all of the surface.
-    void draw(VulkUI *);
-    // The same without the panel nor the title, for a program that has its own.
-    void drawContent(VulkUI *, VulkUIRect all);
+    // Between vulkui_begin() and vulkui_end(). There is space for a button at each side of the title.
+    void draw(VulkUI *, char const *title);
 
     // The keypad is open for a text of this panel.
     bool isTyping() const;
     void stopTyping();
 
 private:
+    void drawContent(VulkUI *, VulkUIRect all);
     void drawRail(VulkUI *, VulkUIRect area, Scanner::State const &);
     // A text with a number: a tap on it opens the keypad.
     void drawValue(VulkUI *, VulkUIID id, VulkUIRect place, char *text, std::size_t size, int kind, bool enabled);

@@ -27,6 +27,7 @@ namespace Str
     inline constexpr char const *BtnNewScan          = "New scan";
     inline constexpr char const *BtnFilter           = "Filter";
     inline constexpr char const *BtnSaveAll          = "Save all";
+    inline constexpr char const *BtnRemoveAll        = "Remove all";
     inline constexpr char const *BtnWrite            = "Write";
     inline constexpr char const *BtnCancel           = "Cancel";
     inline constexpr char const *TabResults          = "Results";

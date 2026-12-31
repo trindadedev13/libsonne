@@ -29,7 +29,7 @@ The addresses found and the saved ones show the value that they have now. "Edit"
 ./apk.sh
 ```
 
-The output is `app/.build/signed.apk`. The button at the top right floats the scanner over the game; frozen values need it, because Android stops the apps that are not seen.
+The output is `app/.build/signed.apk`. A tap on a process opens its app, with the scanner floating over it: Android asks once to allow that.
 
 Only a small program of the app runs as root (see `app/src/Helper.cpp`): it reads and writes the memory for the app.
 

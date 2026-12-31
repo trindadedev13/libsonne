@@ -17,11 +17,12 @@ endif()
 # vulkui::app stays out: it opens windows of its own, and has an ANativeActivity_onCreate
 # that could be taken by the one of the game
 set(VULKUI_APP OFF CACHE BOOL "" FORCE)
-set(VULKUI_GLASS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${vulkui-dir} EXCLUDE_FROM_ALL)
 # there may be no CMAKE_BUILD_TYPE, and this runs in each frame
 target_compile_options(vulkui PRIVATE -O2)
 target_compile_options(vulkui_md3 PRIVATE -O2)
+target_compile_options(vulkui_glass PRIVATE -O2)
+target_compile_options(vulkui_adaptive PRIVATE -O2)
 
 # find required libraries
 find_library(log-lib log               REQUIRED)
@@ -68,7 +69,7 @@ target_link_libraries(sonne
     ${c++-static-lib}
     ${dobby-static-lib}
     ${mediandk-lib}
-    vulkui::md3)
+    vulkui::adaptive)
 
 target_include_directories(sonne
     PRIVATE

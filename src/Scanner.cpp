@@ -427,6 +427,13 @@ void removeSaved(Entry const &entry)
     unfreeze(entry);
 }
 
+void removeAllSaved()
+{
+    std::lock_guard lock{g_dataMutex};
+    g_saved.clear();
+    g_frozen.clear();
+}
+
 void changeSaved(Process &process, Entry const &before, Entry const &after)
 {
     std::lock_guard lock{g_dataMutex};

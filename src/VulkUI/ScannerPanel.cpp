@@ -4,7 +4,7 @@
 #include <cstring>
 #include <format>
 #include <string>
-#include <vulkui/md3.h>
+#include <vulkui/adaptive.h>
 
 #include "Compact.hpp"
 #include "Strings.hpp"
@@ -29,6 +29,7 @@ enum Id : VulkUIID
     IdScanBar,
     IdResultBar,
     IdSavedBar,
+    IdRemoveAll,
     IdEditPage,
     IdEditBar,
     IdWrite,
@@ -87,7 +88,7 @@ void scrollbar(VulkUI *ui, VulkUIID id, VulkUIRect area, VulkUIID list)
 {
     float const width = vulkui_dp(ui, 8);
     // in the margin, at the right of what is in the list
-    m3_scrollbar(ui, id, {area.x + area.w + width / 2, area.y, width, area.h}, list);
+    vulkui_scrollbar(ui, id, {area.x + area.w + width / 2, area.y, width, area.h}, list);
 }
 
 /**
@@ -153,18 +154,19 @@ void ScannerPanel::stopEditing()
     _keypad.close(_newText);
 }
 
-void ScannerPanel::draw(VulkUI *ui)
+void ScannerPanel::draw(VulkUI *ui, char const *title)
 {
     auto const &frame = *vulkui_current_frame(ui);
     auto const &theme = *vulkui_theme(ui);
     VulkUIRect const all{0, 0, frame.width, frame.height};
     float const radius = vulkui_dp(ui, 16);
     float const header = vulkui_dp(ui, HeaderDp);
+    float const side = vulkui_dp(ui, 34); // for a button
 
     vulkui_draw_rect(ui, all, radius, theme.surface_container);
     vulkui_push_round_clip(ui, all, radius);
-    vulkui_label(ui, VULKUI_LABEL_LARGE, {0, 0, all.w, header}, VULKUI_CENTER, theme.on_surface_variant, Str::WindowTitle, false);
-    m3_divider(ui, {0, header, all.w, vulkui_dp(ui, 1)});
+    vulkui_label(ui, VULKUI_LABEL_LARGE, {side, 0, all.w - 2 * side, header}, VULKUI_CENTER, theme.on_surface_variant, title, false);
+    vulkui_divider(ui, {0, header, all.w, vulkui_dp(ui, 1)});
     drawContent(ui, {0, header, all.w, all.h - header});
     vulkui_pop_clip(ui);
     vulkui_draw_outline(ui, all, radius, vulkui_dp(ui, 1), theme.outline_variant);
@@ -196,7 +198,7 @@ void ScannerPanel::drawContent(VulkUI *ui, VulkUIRect all)
     drawRail(ui, {all.x, all.y, rail, area.h}, state);
     vulkui_draw_rect(ui, {all.x + rail, all.y, line, area.h}, 0, vulkui_theme(ui)->outline_variant);
     float const y = all.y + all.h - status;
-    m3_divider(ui, {all.x, y, all.w, line});
+    vulkui_divider(ui, {all.x, y, all.w, line});
     drawStatus(ui, {all.x + pad, y, all.w - 2 * pad, status}, state);
 
     if (state.scanning)
@@ -241,9 +243,9 @@ void ScannerPanel::drawRail(VulkUI *ui, VulkUIRect area, Scanner::State const &s
                     icon,
                     on ? theme.on_secondary_container : theme.on_surface_variant);
         if (page.count > 99) // the longest one still fits before the line
-            m3_badge(ui, {icon.x + vulkui_dp(ui, 2), icon.y - vulkui_dp(ui, 2), icon.w, icon.h}, "99+");
+            vulkui_badge(ui, {icon.x + vulkui_dp(ui, 2), icon.y - vulkui_dp(ui, 2), icon.w, icon.h}, "99+");
         else if (page.count)
-            m3_badge(ui, {icon.x + vulkui_dp(ui, 6), icon.y - vulkui_dp(ui, 2), icon.w, icon.h}, std::to_string(page.count).c_str());
+            vulkui_badge(ui, {icon.x + vulkui_dp(ui, 6), icon.y - vulkui_dp(ui, 2), icon.w, icon.h}, std::to_string(page.count).c_str());
         vulkui_label(ui,
                      VULKUI_LABEL_SMALL,
                      {place.x, pill.y + pill.h, place.w, vulkui_dp(ui, 16)},
@@ -386,6 +388,23 @@ void ScannerPanel::drawResults(VulkUI *ui, VulkUIRect area, Scanner::State const
 
 void ScannerPanel::drawSaved(VulkUI *ui, VulkUIRect area, Scanner::State const &state)
 {
+    if (state.savedCount)
+    {
+        // under the list, far from the buttons of the first rows
+        float const gap = vulkui_dp(ui, 6);
+        float const button = vulkui_dp(ui, ButtonDp);
+        area.h = std::max(0.0f, area.h - button - 2 * gap);
+        if (compactButton(ui,
+                          IdRemoveAll,
+                          {area.x, area.y + area.h + gap, area.w, button},
+                          {.label = Str::BtnRemoveAll, .icon = VULKUI_ICON_DELETE, .look = Look::Outlined}))
+        {
+            Scanner::removeAllSaved();
+            vulkui_animate(ui);
+            return; // state is already old
+        }
+    }
+
     rows(ui,
          IdSavedList,
          IdSavedBar,
@@ -427,7 +446,8 @@ bool ScannerPanel::drawEntry(VulkUI *ui,
     if (isSaved)
     {
         bool frozen = entry.frozen;
-        if (m3_checkbox(ui, id + 2, {row.x - vulkui_dp(ui, 6), row.y, box, row.h}, &frozen, nullptr))
+        // it draws the box in the middle of 48 dp
+        if (vulkui_checkbox(ui, id + 2, {row.x - vulkui_dp(ui, 16), row.y, vulkui_dp(ui, 48), row.h}, nullptr, &frozen))
         {
             Scanner::setFrozen(_process, entry, frozen);
             vulkui_animate(ui);
