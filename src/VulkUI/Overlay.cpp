@@ -705,11 +705,6 @@ std::optional<std::size_t> findPointer(AInputEvent const *event, int id)
 
 } // namespace
 
-void setWindow(ANativeWindow *)
-{
-    // the size comes from the EGLSurface, and the UI has a window of its own
-}
-
 void render(Process &process, ILogger &logger, EGLDisplay display, EGLSurface surface)
 {
     static auto *screen = new Screen; // as shared()

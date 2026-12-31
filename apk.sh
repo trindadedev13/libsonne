@@ -1,5 +1,5 @@
 # Build's the apk: the scanner as an app, that attaches to a running process
-# Needs vapk, and ANDROID_NDK_HOME and ANDROID_HOME (or ANDROID_SDK)
+# Needs vapk, a JDK, d8, and ANDROID_NDK_HOME and ANDROID_HOME (or ANDROID_SDK)
 
 set -e
 

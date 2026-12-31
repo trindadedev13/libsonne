@@ -5,7 +5,7 @@ build-path: .build
 android:
   sdk-api-version: 34
   sdk-min-api-version: 29
-  no-java: true
+  java-path: src/java
 
   manifest-path: AndroidManifest.xml
   res-path: res

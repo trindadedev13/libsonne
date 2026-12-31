@@ -334,7 +334,7 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     if (compactButton(ui,
                       IdFilter,
                       vulkui_split(last, 0, 2, gap),
-                      {.label = Str::BtnFilterShort, .look = Look::Tonal, .disabled = !(idle && hasResults && valid)}))
+                      {.label = Str::BtnFilter, .look = Look::Tonal, .disabled = !(idle && hasResults && valid)}))
     {
         Scanner::startRefineScan(_process, pattern, type.size);
         vulkui_animate(ui);
@@ -342,7 +342,7 @@ void ScannerPanel::drawScan(VulkUI *ui, VulkUIRect area, Scanner::State const &s
     if (compactButton(ui,
                       IdSaveAll,
                       vulkui_split(last, 1, 2, gap),
-                      {.label = Str::BtnSaveAllShort, .look = Look::Outlined, .disabled = !(idle && hasResults)}))
+                      {.label = Str::BtnSaveAll, .look = Look::Outlined, .disabled = !(idle && hasResults)}))
     {
         Scanner::saveAllResults();
         vulkui_animate(ui);
