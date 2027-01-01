@@ -1,60 +1,42 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Sonne C CXX ASM)
+project(Sonne C CXX)
 
-# check dobby lib
-set(dobby-static-lib "${CMAKE_CURRENT_SOURCE_DIR}/lib/libdobby.a")
-if(NOT EXISTS "${dobby-static-lib}")
-    message(FATAL_ERROR "Expected libdobby.a in: ${CMAKE_CURRENT_SOURCE_DIR}/lib/")
-endif()
-
-# check imgui lib
-set(imgui-static-lib "${CMAKE_CURRENT_SOURCE_DIR}/lib/libimgui.a")
-if(NOT EXISTS "${imgui-static-lib}")
-    message(FATAL_ERROR "Expected libimgui.a in: ${CMAKE_CURRENT_SOURCE_DIR}/lib/")
-endif()
-
-# find required libraries
-find_library(log-lib log               REQUIRED)
-find_library(android-lib android       REQUIRED)
-find_library(egl-lib EGL               REQUIRED)
-find_library(glesv3-lib GLESv3         REQUIRED)
-find_library(c++-static-lib c++_static REQUIRED)
-
-set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-configure_file(Config.hpp.in
-    ${CMAKE_BINARY_DIR}/Config.hpp)
+if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/VulkUI/CMakeLists.txt)
+    message(FATAL_ERROR "VulkUI is missing, run: git submodule update --init")
+endif()
+add_subdirectory(third_party/VulkUI EXCLUDE_FROM_ALL)
 
-add_library(sonne
+find_library(log-lib log REQUIRED)
+find_library(android-lib android REQUIRED)
+
+add_library(sonneapp
     SHARED
     src/Main.cpp
+    src/PointerScan.cpp
     src/Process.cpp
-    src/ImGuiOverlay.cpp
-    src/Elf.cpp
-    src/Patcher.cpp
+    src/Scanner.cpp
+    src/App/AndroidApps.cpp
+    src/App/Apps.cpp
+    src/App/Screen.cpp
+    src/App/Target.cpp
+    src/VulkUI/Keypad.cpp
+    src/VulkUI/ScannerPanel.cpp
+    src/VulkUI/VulkUIExt.cpp)
+target_include_directories(sonneapp PRIVATE include src)
+target_link_libraries(sonneapp PRIVATE vulkui::app vulkui::adaptive ${log-lib} ${android-lib})
 
-    src/Hooks.cpp
-    src/Hooks/EGLHooks.cpp
-    src/Hooks/AndroidHooks.cpp
-    src/Hooks/SamsungAndroidInputHook.s
+# a program, but Android only extracts what is called lib*.so
+add_executable(sonnehelper src/Helper/Helper.cpp)
+set_target_properties(sonnehelper PROPERTIES OUTPUT_NAME libsonnehelper.so)
 
-    src/Games/ProceduralMap/Seed.cpp)
-
-target_link_libraries(sonne
-    PRIVATE
-    ${log-lib}
-    ${android-lib}
-    ${egl-lib}
-    ${glesv3-lib}
-    ${c++-static-lib}
-    ${dobby-static-lib}
-    ${imgui-static-lib})
-
-target_include_directories(sonne
-    PRIVATE
-    ${CMAKE_BINARY_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${IMGUI_DIR})
+foreach(target sonneapp sonnehelper)
+    target_link_options(${target} PRIVATE
+        -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,--gc-sections -s)
+    set_target_properties(${target} PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+endforeach()

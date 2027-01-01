@@ -1,27 +1,11 @@
+#!/bin/sh
+# Called by vapk. Needs ANDROID_NDK_HOME.
 set -e
 
-_NAME=$1
-_EXTERNAL=$2
-_PKG=$3
-_LIB=$4
-_ENABLE_SCAN=$5
-_ENABLE_HOOKS=$6
-_ENABLE_PATCHES=$7
-_TOOLCHAIN=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake
-_BUILD=./.build
-
-cmake -B $_BUILD -S . \
-    -DCMAKE_TOOLCHAIN_FILE=$_TOOLCHAIN \
+cmake -S . -B .build/arm64-v8a \
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM=29 \
-    -D_EXTERNAL=$_EXTERNAL \
-    -D_TARGET_NAME=$_NAME \
-    -D_PKG_NAME=$_PKG \
-    -D_LIB_NAME=$_LIB \
-    -D_ENABLE_SCAN=$_ENABLE_SCAN \
-    -D_ENABLE_HOOKS=$_ENABLE_HOOKS \
-    -D_ENABLE_PATCHES=$_ENABLE_PATCHES \
-
-sudo cp $_BUILD/compile_commands.json .
-
-cmake --build $_BUILD
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build .build/arm64-v8a --parallel

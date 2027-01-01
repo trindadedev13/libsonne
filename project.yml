@@ -1,0 +1,30 @@
+# To build with vapk: ./apk.sh
+name: sonne
+build-path: .build
+
+android:
+  sdk-api-version: 33
+  sdk-min-api-version: 29
+  java-path: src/java
+
+  manifest-path: AndroidManifest.xml
+  res-path: res
+
+  # apk.sh makes it
+  keystore-path: sonne.keystore
+  keystore-alias: sonne
+  keystore-store-pass: android
+  keystore-key-pass: android
+
+native:
+  path: .
+  # both are for arm64-v8a: here the names are only names
+  abis:
+    app:
+      build-command: ./build.sh
+      object-path: .build/arm64-v8a/libsonneapp.so
+      target-path: lib/arm64-v8a/libsonneapp.so
+    helper:
+      build-command: ./build.sh
+      object-path: .build/arm64-v8a/libsonnehelper.so
+      target-path: lib/arm64-v8a/libsonnehelper.so
